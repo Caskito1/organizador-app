@@ -256,6 +256,11 @@ export default function CompraModal({
                 );
               })}
             </div>
+            {moneda === "USD" && (
+              <p className="text-[10px] leading-[1.4] text-text-muted">
+                El reintegro solo está disponible en pesos (v1).
+              </p>
+            )}
             {esEdicion && (
               <p className="text-[10px] leading-[1.4] text-text-muted">
                 Definido en el alta. Para cambiarlo, eliminá la compra y recreala.
