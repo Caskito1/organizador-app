@@ -308,6 +308,7 @@ export async function editarCompra({ db, uid, tarjetaId, compraId, cambios, ahor
       if (!actual) return;
       const fusion = { ...actual, ...(cambios ?? {}) };
       guardiaDeCompra(ctx, fusion);
+      guardiaCompraPagada(ctx, actual);
       guardiaCompraPagada(ctx, fusion);
     },
     aplicar: (actual) => {

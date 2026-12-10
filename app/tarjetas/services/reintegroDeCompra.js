@@ -312,6 +312,7 @@ export async function editarCompraVinculada({
 
   const fusion = { ...compraActual, ...(cambios ?? {}) };
   bloquearCompra(tarjeta, ahora, fusion);
+  bloquearPagado(tarjeta, compraActual);
   bloquearPagado(tarjeta, fusion);
 
   const r = conCompraEditada(actual, id, compraId, cambios);
@@ -464,6 +465,7 @@ export async function editarCompraVinculada({
 
       const fusionTx = { ...compraTx, ...(cambios ?? {}) };
       bloquearCompra(tarjetaTx, ahora, fusionTx);
+      bloquearPagado(tarjetaTx, compraTx);
       bloquearPagado(tarjetaTx, fusionTx);
 
       const rTx = conCompraEditada(actualTx, id, compraId, cambios);
