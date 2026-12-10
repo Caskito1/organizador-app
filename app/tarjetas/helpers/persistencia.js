@@ -37,6 +37,33 @@ export function nuevoId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export const MENSAJE_SESION =
+  "Tu sesión cambió en otra pestaña. Recargá la página para volver a operar.";
+
+// F-1 (6.4-bis): los errores de sesión de Firestore se reconocen por código.
+export function esErrorDeSesion(causa) {
+  return (
+    causa?.code === "permission-denied" ||
+    causa?.code === "unauthenticated"
+  );
+}
+
+// F-1: mapea el error de una ESCRITURA sobre `users/{uid}` a un error tipado.
+// `permission-denied` = el doc es de otro uid (sesión cruzada entre pestañas).
+export function mapearErrorEscritura(causa) {
+  if (causa instanceof TarjetasError) return causa;
+
+  if (esErrorDeSesion(causa)) {
+    return new TarjetasError("SESION_INVALIDA", MENSAJE_SESION, { causa });
+  }
+
+  return new TarjetasError(
+    "ESCRITURA_FALLIDA",
+    "No pudimos guardar las tarjetas.",
+    { causa },
+  );
+}
+
 const TARJETA_ID_RE = /^[A-Za-z0-9_-]+$/;
 const CICLO_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
@@ -77,6 +104,8 @@ export function normalizarTarjeta(tarjeta) {
     }),
     pagos: objetoDe(t.pagos),
     ciclos: objetoDe(t.ciclos),
+    // 6.4: matcheo por ciclo (formas tolerantes; el servicio valida al escribir).
+    banco: objetoDe(t.banco),
     apertura: listaDeArreglo(t.apertura),
     createdAt: t.createdAt ?? null,
     updatedAt: t.updatedAt ?? null,
@@ -418,6 +447,23 @@ export function sinPago(tarjetas, tarjetaId, cicloKey, moneda) {
   return {
     tarjetas: reemplazarTarjeta(tarjetas, tarjetaId, { ...tarjeta, pagos }),
     pago,
+  };
+}
+
+// 6.4 — matcheo del ciclo: reemplaza `banco[ciclo]` (permite quitar líneas)
+// sin tocar compras, pagos, ciclos ni apertura. El servicio valida antes.
+export function conBanco(tarjetas, tarjetaId, cicloKey, banco) {
+  const tarjeta = requerirTarjeta(tarjetas, tarjetaId);
+  const actuales = { ...(tarjeta.banco ?? {}) };
+
+  actuales[cicloKey] = banco;
+
+  return {
+    tarjetas: reemplazarTarjeta(tarjetas, tarjetaId, {
+      ...tarjeta,
+      banco: actuales,
+    }),
+    banco,
   };
 }
 

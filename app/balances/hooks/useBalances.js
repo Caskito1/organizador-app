@@ -117,6 +117,7 @@ export default function useBalances(selectedMonth) {
         datos: estado.datos,
         ahora: estado.ahora,
         inversiones: netoInversiones(estado.prefs.meses[clave]),
+        pagosTarjeta: estado.datos.pagosTarjetaPorMes?.[clave] ?? 0,
       });
     }
 

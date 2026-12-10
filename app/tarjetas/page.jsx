@@ -138,7 +138,7 @@ export default function TarjetasPage() {
 
         {!t.loading && t.error && (
           <div className="rounded-[12px] border border-negative/30 bg-negative/10 px-4 py-3 text-[13px] text-negative">
-            <p>No se pudo cargar la tarjeta.</p>
+            <p>{t.error?.message ?? "No se pudo cargar la tarjeta."}</p>
             <button
               type="button"
               onClick={t.recargar}
@@ -275,6 +275,7 @@ export default function TarjetasPage() {
       {modal?.tipo === "pago" && (
         <PagoModal
           aPagar={t.resumen.total}
+          cargos={t.resumen.cargos}
           guardando={t.guardando}
           onClose={() => setModal(null)}
           onGuardar={t.acciones.pagarResumen}
@@ -284,6 +285,7 @@ export default function TarjetasPage() {
       {modal?.tipo === "cerrar" && (
         <CerrarFacturaModal
           resumen={t.resumen}
+          banco={t.bancoCiclo}
           guardando={t.guardando}
           onClose={() => setModal(null)}
           onConfirmar={t.acciones.cerrarFactura}

@@ -315,10 +315,10 @@ test("HT12 — sin users/{uid} → PERFIL_FALTANTE y no crea el doc", async () =
   assert.equal(snap.exists(), false);
 });
 
-test("HT13 — un uid no puede escribir el doc de otro", async () => {
+test("HT13 — un uid no puede escribir el doc de otro (SESION_INVALIDA, F-1)", async () => {
   await rechaza(
     guardarTarjeta({ db: dbAs(B), uid: A, tarjetaId: "oca", config: OCA }),
-    "ESCRITURA_FALLIDA",
+    "SESION_INVALIDA",
   );
 
   const data = await leerDoc();
@@ -1154,4 +1154,18 @@ test("HT25 — recrear vínculo eliminado: sin cobros recrea; con cobros requier
   const r2 = await leerTarjetas({ db: dbAs(A), uid: A });
   const compra2 = r2.tarjetas.oca.compras.find((c) => c.id === "c-ht25b");
   assert.equal(compra2.gastoVinculadoId, "r-ht25b");
+});
+
+// ═══ 6.4-bis (F-1) — sesión cruzada entre pestañas ═══════════════════════
+
+test("HT-F1-1 — escribir users/A con la sesión de B → SESION_INVALIDA", async () => {
+  await rechaza(
+    guardarTarjeta({
+      db: dbAs(B),
+      uid: A,
+      tarjetaId: "oca",
+      config: OCA,
+    }),
+    "SESION_INVALIDA",
+  );
 });

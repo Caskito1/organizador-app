@@ -14,6 +14,8 @@ import {
   GASTOS_FIJOS_PERSONALES_CATALOGO,
 } from "@/lib/fixedExpensesTaxonomia";
 
+import { estaRetirado } from "../helpers/retiros";
+
 function getPeriodo(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -139,10 +141,12 @@ export default function useFixedExpenses(mesActual) {
     return { ...gasto, entry, estado, miParticipante, otroParticipante };
   });
 
-  // Gastos personales — solo los que el usuario activó en fixed_expenses
+  // Gastos personales — solo los que el usuario activó en fixed_expenses.
+  // 6.4: los retirados (oca desde 2026-12) no se listan en el período de corte.
   const gastosPersonales = userConfig.map((cfg) => {
     const catalogoItem = GASTOS_FIJOS_PERSONALES_CATALOGO.find((c) => c.id === cfg.expenseId);
     if (!catalogoItem) return null;
+    if (estaRetirado(catalogoItem, periodo)) return null;
     const gasto = {
       ...catalogoItem,
       montoDefault: cfg.montoDefault ?? null,
@@ -156,7 +160,7 @@ export default function useFixedExpenses(mesActual) {
   // Catálogo disponible para agregar (los que el usuario NO tiene activados aún)
   const activadosIds = new Set(userConfig.map((c) => c.expenseId));
   const catalogoDisponible = GASTOS_FIJOS_PERSONALES_CATALOGO.filter(
-    (c) => !activadosIds.has(c.id),
+    (c) => !activadosIds.has(c.id) && !estaRetirado(c, periodo),
   );
 
   const balanceNeto = gastosCompartidos.reduce((acc, gasto) => {
@@ -221,6 +225,14 @@ export default function useFixedExpenses(mesActual) {
     const catalogoItem = GASTOS_FIJOS_PERSONALES_CATALOGO.find((c) => c.id === expenseId)
       ?? GASTOS_FIJOS_COMPARTIDOS_MAP[expenseId];
     if (!catalogoItem) return;
+
+    // 6.4: un ítem retirado no admite entries nuevas (pestaña vieja con el
+    // modal abierto). La lista ya lo oculta; esto es defensa en profundidad.
+    if (estaRetirado(catalogoItem, periodo)) {
+      throw new Error(
+        `${catalogoItem.nombre} se retiró desde ${catalogoItem.retiradoDesde}: no se pueden registrar gastos nuevos desde ese período.`,
+      );
+    }
 
     const esCompartido = !!GASTOS_FIJOS_COMPARTIDOS_MAP[expenseId];
     const montoFinal = montoTotal ?? getUserMontoDefault(expenseId);

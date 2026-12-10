@@ -24,11 +24,15 @@ import {
   TarjetasError,
   conApertura,
   conAperturaEditada,
+  conBanco,
   conCompra,
   conCompraEditada,
   conConfig,
   conEstado,
   conPago,
+  esErrorDeSesion,
+  mapearErrorEscritura,
+  MENSAJE_SESION,
   normalizarTarjetas,
   nuevoId,
   sinApertura,
@@ -44,6 +48,7 @@ import {
   validarPago,
   validarTarjetaId,
 } from "../helpers/persistencia.js";
+import { validarBanco } from "../helpers/banco.js";
 import { etiquetaCiclo } from "../helpers/ciclo.js";
 import {
   cicloActualDe,
@@ -122,6 +127,10 @@ export async function leerTarjetas({ db, uid } = {}) {
       tarjetas: normalizarTarjetas(snap.data()?.tarjetas),
     };
   } catch (causa) {
+    if (esErrorDeSesion(causa)) {
+      throw new TarjetasError("SESION_INVALIDA", MENSAJE_SESION, { causa });
+    }
+
     throw new TarjetasError("LECTURA_FALLIDA", "No pudimos leer las tarjetas.", {
       causa,
     });
@@ -174,9 +183,9 @@ async function mutar({ db, uid, tarjetaId, aplicar, guardia, ahora = new Date() 
   } catch (error) {
     if (error instanceof TarjetasError) throw error;
 
-    throw new TarjetasError("ESCRITURA_FALLIDA", "No pudimos guardar las tarjetas.", {
-      causa: error,
-    });
+    // F-1 (6.4-bis): `permission-denied` es una sesión cruzada, no un fallo
+    // genérico de escritura.
+    throw mapearErrorEscritura(error);
   }
 }
 
@@ -397,10 +406,14 @@ export async function eliminarApertura({ db, uid, tarjetaId, planId, ahora = new
 
 // ── estados del ciclo ─────────────────────────────────────────────────────
 
-export async function guardarEstadoCiclo({ db, uid, tarjetaId, cicloKey, estado, ahora = new Date() } = {}) {
+// 6.4: `banco` (matcheo del ciclo) viaja opcional y se persiste en la MISMA
+// transacción que el estado — una sola escritura, sin ventanas intermedias.
+export async function guardarEstadoCiclo({ db, uid, tarjetaId, cicloKey, estado, banco, ahora = new Date() } = {}) {
   const id = validarTarjetaId(tarjetaId);
   const ciclo = validarCicloKey(cicloKey);
   const est = validarEstado(estado);
+  const bancoValidado =
+    banco === undefined || banco === null ? null : validarBanco(banco);
 
   const guardado = await mutar({
     db,
@@ -409,7 +422,10 @@ export async function guardarEstadoCiclo({ db, uid, tarjetaId, cicloKey, estado,
     ahora,
     guardia: (ctx) => guardiaDeCiclo(ctx, ciclo),
     aplicar: (actual) => {
-      const r = conEstado(actual, id, ciclo, est);
+      const conMatcheo = bancoValidado
+        ? conBanco(actual, id, ciclo, bancoValidado).tarjetas
+        : actual;
+      const r = conEstado(conMatcheo, id, ciclo, est);
       return { tarjetas: r.tarjetas, resultado: r.estado };
     },
   });

@@ -129,6 +129,12 @@ export default function CajaDelMesCard({
         />
 
         <FilaLedger
+          etiqueta="Tarjeta"
+          monto={-balance.pagosTarjeta}
+          detalle={balance.pagosTarjeta > 0 ? "pago del resumen · UYU" : null}
+        />
+
+        <FilaLedger
           etiqueta="Inversiones (neto)"
           monto={balance.inversiones}
         />

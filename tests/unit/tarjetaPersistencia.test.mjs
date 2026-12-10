@@ -26,10 +26,14 @@ import {
   sinCompra,
   conPago,
   sinPago,
+  conBanco,
   conApertura,
   conAperturaEditada,
   sinApertura,
   conEstado,
+  esErrorDeSesion,
+  mapearErrorEscritura,
+  MENSAJE_SESION,
 } from "../../app/tarjetas/helpers/persistencia.js";
 
 function lanza(fn, codigo) {
@@ -377,4 +381,59 @@ test("conEstado: set y reset (sin_verificar borra la entrada)", () => {
   const r2 = conEstado(r1.tarjetas, "oca", "2026-12", "sin_verificar");
   assert.equal(r2.tarjetas.oca.ciclos["2026-12"], undefined);
   assert.equal(r2.estado, "sin_verificar");
+});
+
+// ═══ 6.4 — banco (matcheo) y F-1 (sesión) ═════════════════════════════════
+
+const BANCO = {
+  UYU: {
+    total: 4239,
+    cargos: [
+      { id: "c1", detalle: "Con OCA pagás menos", monto: -352, recurrente: false },
+      { id: "c2", detalle: "Seguro de vida sobre saldo", monto: 35, recurrente: true },
+    ],
+  },
+  USD: { total: 16, cargos: [] },
+};
+
+test("normalizarTarjeta: conserva `banco` (no lo borra el siguiente update)", () => {
+  const norm = normalizarTarjeta({ ...tarjetaCon(), banco: { "2026-12": BANCO } });
+
+  assert.deepEqual(norm.banco, { "2026-12": BANCO });
+});
+
+test("conBanco: reemplaza el ciclo sin mutar y conserva el resto", () => {
+  const tarjeta = {
+    ...tarjetaCon(),
+    banco: { "2026-12": BANCO },
+    pagos: { "2026-12": { UYU: { monto: 1, fecha: new Date(2026, 11, 30) } } },
+  };
+  const tarjetas = { oca: tarjeta };
+
+  const nuevo = { UYU: { total: 10, cargos: [] }, USD: { total: 0, cargos: [] } };
+  const r = conBanco(tarjetas, "oca", "2027-01", nuevo);
+
+  assert.deepEqual(r.tarjetas.oca.banco["2027-01"], nuevo);
+  assert.deepEqual(r.tarjetas.oca.banco["2026-12"], BANCO);
+  assert.deepEqual(r.tarjetas.oca.pagos, tarjeta.pagos);
+  assert.equal(tarjetas.oca.banco["2027-01"], undefined, "no muta la entrada");
+});
+
+test("F-1: mapearErrorEscritura distingue sesión inválida", () => {
+  const sesion = mapearErrorEscritura({ code: "permission-denied" });
+  assert.ok(sesion instanceof TarjetasError);
+  assert.equal(sesion.codigo, "SESION_INVALIDA");
+  assert.equal(sesion.message, MENSAJE_SESION);
+  assert.match(sesion.message, /sesión/i);
+
+  assert.equal(esErrorDeSesion({ code: "unauthenticated" }), true);
+  assert.equal(esErrorDeSesion({ code: "network-request-failed" }), false);
+
+  const propia = new TarjetasError("X", "propia");
+  assert.equal(mapearErrorEscritura(propia), propia);
+
+  assert.equal(
+    mapearErrorEscritura({ code: "network-request-failed" }).codigo,
+    "ESCRITURA_FALLIDA",
+  );
 });

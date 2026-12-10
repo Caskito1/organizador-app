@@ -92,9 +92,18 @@ export default function ComprasCicloCard({
           </div>
 
           <div className="mt-3 border-t border-border pt-2">
-            {/* El pie expone solo Total y Deuda total. `personales` y
-                `reintegros` siguen existiendo en `resumenCiclo` (invariante
-                personales + reintegros = total) pero no se muestran acá. */}
+            {/* 6.4: el pie expone Total, Cargos (si hay) y Deuda total. Con
+                `banco` cargado, Total y Deuda ya vienen NETOS del matcheo;
+                `personales` y `reintegros` siguen existiendo en `resumenCiclo`
+                (invariante personales + reintegros + cargos = total). */}
+            {resumen.cargos &&
+              (resumen.cargos.UYU !== 0 || resumen.cargos.USD !== 0) && (
+                <FilaResumen
+                  etiqueta="Cargos del banco"
+                  valor={resumen.cargos}
+                  detalle="seguro, comisión y ajustes"
+                />
+              )}
             <FilaResumen etiqueta="Total" valor={resumen.total} total />
             <FilaResumen
               etiqueta="Deuda total"

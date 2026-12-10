@@ -32,6 +32,7 @@ function balance({
   entradas = 0,
   salidas = 0,
   inversiones = 0,
+  pagosTarjeta = 0,
   movimiento,
 } = {}) {
   const resultado = uyu - egresos;
@@ -43,7 +44,9 @@ function balance({
     reintegros: { entradas, salidas, neto },
     resultado,
     inversiones,
-    movimientoEsperado: movimiento ?? resultado + neto + inversiones,
+    pagosTarjeta,
+    movimientoEsperado:
+      movimiento ?? resultado + neto + inversiones - pagosTarjeta,
   };
 }
 
@@ -352,4 +355,20 @@ test("C-17 — actividad solo antes del piso: «sin meses confiables»", () => {
     ["2026-09"],
   );
   assert.deepEqual(filasDesdePrimerDato(filtrarTendencia(filas)), []);
+});
+
+// ═══ 6.4 — el pago de tarjeta es actividad de la tendencia ════════════════
+
+test("6.4: un mes con solo pago de tarjeta cuenta como actividad", () => {
+  const filas = [
+    { mes: "2026-11", balance: balance() },
+    { mes: "2026-12", balance: balance({ pagosTarjeta: 4239 }) },
+  ];
+
+  assert.deepEqual(
+    filasDesdePrimerDato(filas).map((fila) => fila.mes),
+    ["2026-12"],
+  );
+  assert.equal(hayActividad(filas), true);
+  assert.equal(filas[1].balance.movimientoEsperado, -4239);
 });

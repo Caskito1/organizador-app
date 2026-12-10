@@ -176,7 +176,8 @@ function tieneActividad(fila) {
     balance.egresos?.total > 0 ||
     balance.reintegros?.entradas !== 0 ||
     balance.reintegros?.salidas !== 0 ||
-    balance.inversiones !== 0
+    balance.inversiones !== 0 ||
+    (balance.pagosTarjeta ?? 0) !== 0
   );
 }
 

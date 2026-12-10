@@ -14,12 +14,17 @@ function soloDigitos(valor) {
   return valor.replace(/[^\d]/g, "");
 }
 
-export default function PagoModal({ aPagar, onGuardar, onClose, guardando }) {
+export default function PagoModal({ aPagar, cargos, onGuardar, onClose, guardando }) {
   const [montoUYU, setMontoUYU] = useState(aPagar.UYU > 0 ? String(aPagar.UYU) : "");
   const [montoUSD, setMontoUSD] = useState(aPagar.USD > 0 ? String(aPagar.USD) : "");
   const [fechaISO, setFechaISO] = useState(hoyISO());
   const [error, setError] = useState(null);
   const [aviso, setAviso] = useState(null);
+
+  // 6.4: el «a pagar» ya incluye los cargos del banco (neto). El memo muestra
+  // el desglose para que el pago coincida con la factura real.
+  const cargosUYU = Number(cargos?.UYU ?? 0);
+  const cargosUSD = Number(cargos?.USD ?? 0);
 
   async function guardar() {
     setError(null);
@@ -113,6 +118,25 @@ export default function PagoModal({ aPagar, onGuardar, onClose, guardando }) {
             />
           </label>
         </div>
+
+        {(cargosUYU !== 0 || cargosUSD !== 0) && (
+          <p className="mt-3 rounded-[10px] bg-white/4 px-3 py-2 text-[10px] leading-[1.5] text-text-muted">
+            Compras {formatearMonto(aPagar.UYU - cargosUYU)}
+            {cargosUYU !== 0 && (
+              <> · Cargos {formatearMonto(cargosUYU)}</>
+            )}{" "}
+            · A pagar {formatearMonto(aPagar.UYU)}
+            {aPagar.USD > 0 && (
+              <>
+                {" "}
+                · USD {formatearUSD(aPagar.USD - cargosUSD)}
+                {cargosUSD !== 0 && (
+                  <> + {formatearUSD(cargosUSD)}</>
+                )}
+              </>
+            )}
+          </p>
+        )}
 
         {aviso && (
           <div className="mt-3 rounded-[10px] border border-accent2/30 bg-accent/10 px-[14px] py-[10px] text-[12px] text-accent-light">

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 
 import {
   calcularBalanceDelMes,
+  pagosTarjetaPorMes,
   rangoDelMes,
 } from "../../app/balance/helpers/balance.js";
 
@@ -40,8 +41,16 @@ function calcular({
   data = datos(),
   ahora = new Date(2026, 11, 10, 12),
   inversiones,
+  pagosTarjeta,
 } = {}) {
-  return calcularBalanceDelMes({ mes, uid, datos: data, ahora, inversiones });
+  return calcularBalanceDelMes({
+    mes,
+    uid,
+    datos: data,
+    ahora,
+    inversiones,
+    pagosTarjeta,
+  });
 }
 
 function gasto(over = {}) {
@@ -624,4 +633,99 @@ test("B-U26 — identidad con signos mixtos (INV-3/INV-5)", () => {
     b.resultado + b.reintegros.neto + b.inversiones,
   );
   assert.equal(b.movimientoEsperado, -3500);
+});
+
+// ═══ 6.4 — pagos de tarjeta en la caja ════════════════════════════════════
+
+function pago({ monto, fecha, moneda = "UYU" }) {
+  return { [moneda]: { monto, fecha } };
+}
+
+test("B-U27 — sin pagosTarjeta = 0 y movimiento intacto", () => {
+  const b = calcular({
+    data: datos({ ingresos: [ingreso({ monto: 5000 })] }),
+  });
+
+  assert.equal(b.pagosTarjeta, 0);
+  assert.equal(b.movimientoEsperado, 5000);
+});
+
+test("B-U28 — pago UYU del mes baja el movimiento, no el resultado", () => {
+  const b = calcular({
+    data: datos({ ingresos: [ingreso({ monto: 5000 })] }),
+    pagosTarjeta: 4204,
+  });
+
+  assert.equal(b.pagosTarjeta, 4204);
+  assert.equal(b.resultado, 5000);
+  assert.equal(b.movimientoEsperado, 5000 - 4204);
+});
+
+test("B-U29 — solo UYU: un pago USD no entra al mapa", () => {
+  const mapa = pagosTarjetaPorMes({
+    tarjetas: {
+      oca: { pagos: { "2026-12": pago({ monto: 16, moneda: "USD", fecha: new Date(2026, 11, 30) }) } },
+    },
+  });
+
+  assert.deepEqual(mapa, {});
+});
+
+test("B-U30 — atribución por FECHA, no por la clave del ciclo", () => {
+  const mapa = pagosTarjetaPorMes({
+    tarjetas: {
+      oca: {
+        pagos: {
+          "2026-12": pago({ monto: 4239, fecha: new Date(2027, 0, 5) }),
+        },
+      },
+    },
+  });
+
+  assert.deepEqual(mapa, { "2027-01": 4239 });
+});
+
+test("B-U31 — dos tarjetas con pagos en el mismo mes se suman", () => {
+  const mapa = pagosTarjetaPorMes({
+    tarjetas: {
+      oca: { pagos: { "2026-12": pago({ monto: 1000, fecha: new Date(2026, 11, 30) }) } },
+      visa: { pagos: { "2026-12": pago({ monto: 500, fecha: new Date(2026, 11, 28) }) } },
+    },
+  });
+
+  assert.deepEqual(mapa, { "2026-12": 1500 });
+});
+
+test("B-U32 — pagosTarjeta inválido rechazado", () => {
+  for (const valor of ["x", {}, Number.NaN]) {
+    assert.throws(
+      () => calcular({ pagosTarjeta: valor }),
+      (error) => error.codigo === "PAGOS_TARJETA_INVALIDOS",
+    );
+  }
+});
+
+test("B-U33 — pago sin fecha válida se ignora", () => {
+  const mapa = pagosTarjetaPorMes({
+    tarjetas: {
+      oca: { pagos: { "2026-12": { UYU: { monto: 4239 } } } },
+    },
+  });
+
+  assert.deepEqual(mapa, {});
+});
+
+test("B-U34 — pagos en dos meses: una clave por mes", () => {
+  const mapa = pagosTarjetaPorMes({
+    tarjetas: {
+      oca: {
+        pagos: {
+          "2026-11": pago({ monto: 7332, fecha: new Date(2026, 10, 23) }),
+          "2026-12": pago({ monto: 4239, fecha: new Date(2026, 11, 30) }),
+        },
+      },
+    },
+  });
+
+  assert.deepEqual(mapa, { "2026-11": 7332, "2026-12": 4239 });
 });

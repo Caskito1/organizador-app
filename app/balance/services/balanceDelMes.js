@@ -8,12 +8,14 @@
 // filtros de fecha/moneda/periodo ⇒ no exigen índices compuestos. Las de grupo
 // conservan `tipo` porque las reglas de lectura de `gastos` lo discriminan.
 
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 
+import { normalizarTarjetas } from "../../tarjetas/helpers/persistencia.js";
 import { TANDA } from "../../reintegros/services/subscribeReintegros.js";
 import {
   BalanceError,
   calcularBalanceDelMes,
+  pagosTarjetaPorMes,
   rangoDelMes,
 } from "../helpers/balance.js";
 
@@ -44,6 +46,24 @@ function idsDeGrupos(groups) {
   return (groups ?? []).map((grupo) => grupo?.id).filter(Boolean);
 }
 
+// 6.4 — tarjetas del doc del usuario (solo para los pagos de tarjeta del mes).
+// El doc ausente NO es error: sin tarjetas, `pagosTarjeta` es 0.
+async function leerTarjetasUsuario({ db, uid }) {
+  try {
+    const snap = await getDoc(doc(db, "users", uid));
+
+    if (!snap.exists()) return {};
+
+    return normalizarTarjetas(snap.data()?.tarjetas);
+  } catch (causa) {
+    throw new BalanceError(
+      "LECTURA_FALLIDA",
+      "No pudimos leer las tarjetas.",
+      { coleccion: "users", causa },
+    );
+  }
+}
+
 // Lecturas del balance. `groups` lo recibe el adaptador (5.2 los toma de
 // GroupContext); NO los descubre solo. No hay lectura de inversiones (B-12).
 export async function cargarDatosBalance({ db, uid, groups = [] } = {}) {
@@ -60,6 +80,7 @@ export async function cargarDatosBalance({ db, uid, groups = [] } = {}) {
     obligaciones,
     gastosPorGrupo,
     entriesPorGrupo,
+    tarjetas,
   ] = await Promise.all([
     leer("gastos", () =>
       query(
@@ -104,6 +125,7 @@ export async function cargarDatosBalance({ db, uid, groups = [] } = {}) {
         ),
       ),
     ),
+    leerTarjetasUsuario({ db, uid }),
   ]);
 
   // Deduplicar entries por id: un entry propio de un grupo puede volver por la
@@ -139,6 +161,7 @@ export async function cargarDatosBalance({ db, uid, groups = [] } = {}) {
     ingresos,
     obligaciones,
     entregas,
+    pagosTarjetaPorMes: pagosTarjetaPorMes({ tarjetas }),
   };
 }
 
@@ -156,5 +179,12 @@ export default async function balanceDelMes({
 
   const datos = await cargarDatosBalance({ db, uid, groups });
 
-  return calcularBalanceDelMes({ mes, uid, datos, ahora, inversiones });
+  return calcularBalanceDelMes({
+    mes,
+    uid,
+    datos,
+    ahora,
+    inversiones,
+    pagosTarjeta: datos.pagosTarjetaPorMes?.[mes] ?? 0,
+  });
 }

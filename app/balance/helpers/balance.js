@@ -5,7 +5,9 @@
 // Contrato y semántica: PROPUESTA-ETAPA-5.md §5.1.5 / §5.1.6. Reglas duras:
 //  - `inversiones` es un INPUT (neto con signo), no una lectura (B-12).
 //  - `resultado` = ingresos.uyu − egresos.total; el USD nunca entra.
-//  - `movimientoEsperado` = resultado + reintegros.neto + inversiones (B-13).
+//  - `movimientoEsperado` = resultado + reintegros.neto + inversiones − pagosTarjeta (6.4).
+//  - `pagosTarjeta` es un número ya resuelto para el mes (adaptador → 6.4-b);
+//    solo UYU y por fecha de pago (6.0).
 //  - las condonaciones informan y salen del stock: NO mueven el movimiento.
 //  - caja al inicio / al cierre y contraste son de 5.2 (B-14), no de acá.
 
@@ -28,6 +30,7 @@ import {
   salidasDelMes,
   sentidoDelViewer,
 } from "../../reintegros/helpers/modelo.js";
+import { pagosTarjetaDelMes } from "../../tarjetas/helpers/pagos.js";
 
 const MES_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
@@ -93,6 +96,54 @@ function normalizarInversiones(valor) {
   }
 
   return numero;
+}
+
+// Pagos de tarjeta del mes: número ya resuelto por el adaptador (default 0).
+// Solo UYU y por fecha de pago (6.0); acá no se lee la tarjeta.
+function normalizarPagosTarjeta(valor) {
+  if (valor === undefined || valor === null) return 0;
+
+  const numero = Number(valor);
+
+  if (!Number.isFinite(numero)) {
+    throw new BalanceError(
+      "PAGOS_TARJETA_INVALIDOS",
+      `Pagos de tarjeta inválidos: ${String(valor)}.`,
+    );
+  }
+
+  return numero;
+}
+
+// 6.4 — Mapa `"YYYY-MM"` → pagos UYU del mes, atribuidos por la FECHA del pago.
+// Recorre todas las tarjetas del doc y delega en `pagosTarjetaDelMes` (6.0):
+// la semántica «solo UYU, por fecha» no se reimplementa. Un pago sin fecha
+// válida se ignora (no se inventa un mes).
+export function pagosTarjetaPorMes({ tarjetas } = {}) {
+  const salida = {};
+
+  for (const tarjeta of Object.values(tarjetas ?? {})) {
+    const pagos = tarjeta?.pagos;
+
+    if (!pagos || typeof pagos !== "object") continue;
+
+    const meses = new Set();
+
+    for (const ciclo of Object.values(pagos)) {
+      const fecha = aDate(ciclo?.UYU?.fecha);
+
+      if (fecha) meses.add(mesDe(fecha));
+    }
+
+    for (const mes of meses) {
+      const { desde, hasta } = rangoDelMes(mes);
+      const monto = pagosTarjetaDelMes({ pagos, desde, hasta });
+
+      if (monto !== 0) salida[mes] = (salida[mes] ?? 0) + monto;
+    }
+  }
+
+  return salida;
 }
 
 // Σ devuelto AL CORTE: entregas no eliminadas con fechaPago efectiva <= corte.
@@ -201,6 +252,7 @@ export function calcularBalanceDelMes({
   datos,
   ahora = new Date(),
   inversiones = 0,
+  pagosTarjeta = 0,
 } = {}) {
   const { desde, hasta } = rangoDelMes(mes);
 
@@ -209,6 +261,7 @@ export function calcularBalanceDelMes({
   }
 
   const inversionesNetas = normalizarInversiones(inversiones);
+  const pagosTarjetaMes = normalizarPagosTarjeta(pagosTarjeta);
   const corte = corteDe(mes, ahora);
 
   const gastos = datos?.gastos ?? [];
@@ -303,8 +356,10 @@ export function calcularBalanceDelMes({
     resultado,
     reintegros: { entradas, salidas, neto },
     inversiones: inversionesNetas,
+    pagosTarjeta: pagosTarjetaMes,
     condonaciones,
-    movimientoEsperado: resultado + neto + inversionesNetas,
+    movimientoEsperado:
+      resultado + neto + inversionesNetas - pagosTarjetaMes,
     stock: { pendienteCobro, pendienteDevolucion, corte },
   };
 }

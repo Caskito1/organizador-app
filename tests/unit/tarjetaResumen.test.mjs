@@ -136,3 +136,94 @@ test("vacío: todo en cero", () => {
   assert.equal(r.cuotasPorVencer, 0);
   assert.equal(r.cuotasTotales, 0);
 });
+
+// ═══ 6.4 — matcheo: el neto con cargos entra en total y deuda ══════════════
+
+const BANCO_DICIEMBRE = {
+  UYU: {
+    total: 4239,
+    cargos: [
+      { detalle: "Con OCA pagás menos", monto: -352, recurrente: false },
+      { detalle: "Seguro de vida sobre saldo", monto: 35, recurrente: true },
+    ],
+  },
+  USD: { total: 16, cargos: [] },
+};
+
+test("6.4: sin banco, bruto = total y deuda = bruto + por vencer", () => {
+  const compras = [
+    compra({ monto: 1760, fecha: d(2026, 11, 19) }),
+    compra({ monto: 5179, cuotasTotal: 3, fecha: d(2026, 12, 6) }),
+  ];
+  const plan = {
+    descripcion: "Peñarol 12/12",
+    moneda: "UYU",
+    montoCuota: 1070,
+    cuotasTotal: 1,
+    desdeCiclo: "2026-12",
+  };
+
+  const r = resumenCiclo({
+    compras,
+    apertura: [plan],
+    cicloKey: "2026-12",
+    ...OCA,
+  });
+
+  assert.deepEqual(r.bruto, { UYU: 4556, USD: 0 });
+  assert.deepEqual(r.cargos, { UYU: 0, USD: 0 });
+  assert.deepEqual(r.total, { UYU: 4556, USD: 0 });
+  assert.deepEqual(r.deudaTotal, { UYU: 8009, USD: 0 });
+});
+
+test("6.4: con banco, total y deuda usan el neto (−352 + 35)", () => {
+  const compras = [
+    compra({ monto: 1760, fecha: d(2026, 11, 19) }),
+    compra({ monto: 5179, cuotasTotal: 3, fecha: d(2026, 12, 6) }),
+  ];
+  const plan = {
+    descripcion: "Peñarol 12/12",
+    moneda: "UYU",
+    montoCuota: 1070,
+    cuotasTotal: 1,
+    desdeCiclo: "2026-12",
+  };
+
+  const r = resumenCiclo({
+    compras,
+    apertura: [plan],
+    cicloKey: "2026-12",
+    ...OCA,
+    banco: BANCO_DICIEMBRE,
+  });
+
+  assert.deepEqual(r.bruto, { UYU: 4556, USD: 0 });
+  assert.deepEqual(r.cargos, { UYU: -317, USD: 0 });
+  assert.deepEqual(r.total, { UYU: 4239, USD: 0 });
+  assert.deepEqual(r.deudaPorVencer, { UYU: 3453, USD: 0 });
+  assert.deepEqual(r.deudaTotal, { UYU: 7692, USD: 0 });
+  // Invariante con cargos.
+  assert.equal(
+    r.personales.UYU + r.reintegros.UYU + r.cargos.UYU,
+    r.total.UYU,
+  );
+});
+
+test("6.4: los cargos también netean el USD", () => {
+  const compras = [compra({ monto: 10, moneda: "USD", fecha: d(2026, 12, 2) })];
+
+  const r = resumenCiclo({
+    compras,
+    apertura: [],
+    cicloKey: "2026-12",
+    ...OCA,
+    banco: {
+      UYU: { total: 4239, cargos: [] },
+      USD: { total: 16, cargos: [{ detalle: "Comisión", monto: 1 }] },
+    },
+  });
+
+  assert.equal(r.bruto.USD, 10);
+  assert.equal(r.cargos.USD, 1);
+  assert.equal(r.total.USD, 11);
+});

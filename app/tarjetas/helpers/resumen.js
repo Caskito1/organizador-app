@@ -7,10 +7,13 @@
 //   MISMO criterio que el cálculo (`cuotaEnCiclo`).
 // · `resumenCiclo` pliega la apertura en «Personales» UNA sola vez, unifica los
 //   conteos (apertura en ambos) y agrega `deudaTotal = a pagar + por vencer`.
-// Invariante: `personales + reintegros = total` por moneda.
+//   6.4: con `banco` cargado, `cargos` (neto del banco) entra en `total` y en
+//   `deudaTotal`; `bruto` conserva compras + apertura + reintegros.
+// Invariante: `personales + reintegros + cargos = total` por moneda.
 
 import { aDate } from "../../gastos/helpers/dateHelpers.js";
 import { cuotaAperturaEnCiclo } from "./apertura.js";
+import { cargosNetos } from "./banco.js";
 import { cuotaEnCiclo } from "./cuota.js";
 import { desgloseCiclo } from "./deuda.js";
 
@@ -47,6 +50,7 @@ export function resumenCiclo({
   cicloKey,
   diaCierre,
   diaVencimiento,
+  banco,
 } = {}) {
   const desglose = desgloseCiclo({
     compras,
@@ -64,22 +68,41 @@ export function resumenCiclo({
   const cuotasDelCiclo = desglose.cuotasDelCiclo + cuotasApertura;
   const cuotasPorVencer = desglose.cuotasPorVencer;
 
-  // Deuda total = a pagar del ciclo + cuotas futuras (incluye la factura actual).
+  const personales = {
+    UYU: desglose.personales.UYU + desglose.apertura.UYU,
+    USD: desglose.personales.USD + desglose.apertura.USD,
+  };
+  const reintegros = {
+    UYU: desglose.reintegros.UYU,
+    USD: desglose.reintegros.USD,
+  };
+  const bruto = {
+    UYU: personales.UYU + reintegros.UYU,
+    USD: personales.USD + reintegros.USD,
+  };
+
+  // 6.4: cargos/ajustes del banco (neto con signo) del ciclo, si hay matcheo.
+  const cargos = {
+    UYU: cargosNetos(banco, "UYU"),
+    USD: cargosNetos(banco, "USD"),
+  };
+  const total = {
+    UYU: bruto.UYU + cargos.UYU,
+    USD: bruto.USD + cargos.USD,
+  };
+
+  // Deuda total = a pagar del ciclo (neto) + cuotas futuras.
   const deudaTotal = {
-    UYU: desglose.total.UYU + desglose.deudaPorVencer.UYU,
-    USD: desglose.total.USD + desglose.deudaPorVencer.USD,
+    UYU: total.UYU + desglose.deudaPorVencer.UYU,
+    USD: total.USD + desglose.deudaPorVencer.USD,
   };
 
   return {
-    personales: {
-      UYU: desglose.personales.UYU + desglose.apertura.UYU,
-      USD: desglose.personales.USD + desglose.apertura.USD,
-    },
-    reintegros: {
-      UYU: desglose.reintegros.UYU,
-      USD: desglose.reintegros.USD,
-    },
-    total: desglose.total,
+    personales,
+    reintegros,
+    bruto,
+    cargos,
+    total,
     deudaPorVencer: desglose.deudaPorVencer,
     deudaTotal,
     cuotasDelCiclo,

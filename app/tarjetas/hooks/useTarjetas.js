@@ -5,7 +5,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "@/lib/AuthContext";
 import { db } from "@/lib/firebase";
@@ -85,9 +85,23 @@ export default function useTarjetas() {
   const [cicloKey, setCicloKey] = useState(null);
   const [guardando, setGuardando] = useState(false);
 
+  // F-1 (6.4-bis): la lectura en vuelo se descarta si el uid cambió.
+  const uidRef = useRef(uid);
+
+  // F-1: al cambiar o anularse la sesión, se limpia TODO el estado de la
+  // tarjeta (una pestaña vieja no puede seguir mostrando/operando la anterior).
+  useEffect(() => {
+    uidRef.current = uid;
+    setEstado({ ...ESTADO_INICIAL, loading: Boolean(uid) });
+    setCicloKey(null);
+  }, [uid]);
+
   const cargar = useCallback(
     async ({ silencioso = false } = {}) => {
-      if (!uid) return;
+      if (!uid) {
+        setEstado({ ...ESTADO_INICIAL, loading: false });
+        return;
+      }
 
       if (!silencioso) {
         setEstado((previo) => ({ ...previo, loading: true, error: null }));
@@ -95,6 +109,8 @@ export default function useTarjetas() {
 
       try {
         const r = await leerTarjetas({ db, uid });
+
+        if (uidRef.current !== uid) return;
 
         // 6.3-bis: estado de los vínculos (para avisos de huérfanos y prefill
         // del nombre). Lectura best-effort: si falla, la página sigue.
@@ -110,6 +126,8 @@ export default function useTarjetas() {
           vinculos = {};
         }
 
+        if (uidRef.current !== uid) return;
+
         setEstado({
           loading: false,
           error: null,
@@ -119,6 +137,8 @@ export default function useTarjetas() {
           ahora: new Date(),
         });
       } catch (error) {
+        if (uidRef.current !== uid) return;
+
         setEstado((previo) => ({ ...previo, loading: false, error }));
       }
     },
@@ -175,6 +195,7 @@ export default function useTarjetas() {
         cicloKey: cicloSel,
         diaCierre,
         diaVencimiento,
+        banco: tarjeta?.banco?.[cicloSel],
       }),
     [tarjeta, cicloSel, diaCierre, diaVencimiento],
   );
@@ -305,7 +326,7 @@ export default function useTarjetas() {
     await cargar({ silencioso: true });
   }
 
-  async function cerrarFactura() {
+  async function cerrarFactura(banco) {
     if (bloqueado) throw errorBloqueo();
 
     await ejecutar(() =>
@@ -315,6 +336,7 @@ export default function useTarjetas() {
         tarjetaId: TARJETA_ID,
         cicloKey: cicloSel,
         estado: "por_pagar",
+        banco,
       }),
     );
     await cargar({ silencioso: true });
@@ -413,6 +435,7 @@ export default function useTarjetas() {
     comprasCiclo,
     ciclos: tarjeta?.ciclos ?? {},
     pagosCiclo: tarjeta?.pagos?.[cicloSel] ?? {},
+    bancoCiclo: tarjeta?.banco?.[cicloSel] ?? null,
     diaCierre,
     diaVencimiento,
     vencimientoLabel: rotuloVencimiento(cicloSel, diaVencimiento),

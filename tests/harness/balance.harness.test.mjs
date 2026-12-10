@@ -508,3 +508,126 @@ test("HB11 — inversiones mueve solo el movimiento (aporte/rescate/ausente)", a
     assert.deepEqual(balance.stock, sin.stock);
   }
 });
+
+// ═══ 6.4 — pagos de tarjeta en la caja del mes ════════════════════════════
+
+const T13 = "uid_bal13";
+const T14 = "uid_bal14";
+const T15 = "uid_bal15";
+const TOCA = "uid_bal_oca";
+
+test("HB13 — un pago UYU de tarjeta baja el movimiento de su mes", async () => {
+  await seedDocumentos([
+    [
+      "users",
+      T13,
+      {
+        uid: T13,
+        tarjetas: {
+          oca: {
+            nombre: "OCA",
+            diaCierre: 18,
+            diaVencimiento: 30,
+            pagos: {
+              "2026-12": { UYU: { monto: 4239, fecha: ts(2026, 12, 30) } },
+            },
+          },
+        },
+      },
+    ],
+  ]);
+
+  const diciembre = await balanceDelMes({
+    db: dbAs(T13),
+    uid: T13,
+    mes: "2026-12",
+    ahora: AHORA,
+  });
+  const noviembre = await balanceDelMes({
+    db: dbAs(T13),
+    uid: T13,
+    mes: "2026-11",
+    ahora: AHORA,
+  });
+
+  assert.equal(diciembre.pagosTarjeta, 4239);
+  assert.equal(diciembre.movimientoEsperado, -4239);
+  assert.equal(noviembre.pagosTarjeta, 0);
+  assert.equal(noviembre.movimientoEsperado, 0);
+});
+
+test("HB14 — un pago USD no entra al balance en pesos", async () => {
+  await seedDocumentos([
+    [
+      "users",
+      T14,
+      {
+        uid: T14,
+        tarjetas: {
+          oca: {
+            nombre: "OCA",
+            diaCierre: 18,
+            diaVencimiento: 30,
+            pagos: {
+              "2026-12": { USD: { monto: 16, fecha: ts(2026, 12, 30) } },
+            },
+          },
+        },
+      },
+    ],
+  ]);
+
+  const diciembre = await balanceDelMes({
+    db: dbAs(T14),
+    uid: T14,
+    mes: "2026-12",
+    ahora: AHORA,
+  });
+
+  assert.equal(diciembre.pagosTarjeta, 0);
+  assert.equal(diciembre.movimientoEsperado, 0);
+});
+
+test("HB15 — perfil sin tarjetas: pagosTarjeta = 0", async () => {
+  await seedDocumentos([
+    ["users", T15, { uid: T15, displayName: "Sin tarjetas" }],
+  ]);
+
+  const datos = await cargarDatosBalance({ db: dbAs(T15), uid: T15 });
+  const diciembre = await balanceDelMes({
+    db: dbAs(T15),
+    uid: T15,
+    mes: "2026-12",
+    ahora: AHORA,
+  });
+
+  assert.deepEqual(datos.pagosTarjetaPorMes, {});
+  assert.equal(diciembre.pagosTarjeta, 0);
+});
+
+test("H-O1 — la entry oca de 2026-11 sigue contando en el balance", async () => {
+  await seedDocumentos([
+    [
+      "fixed_expense_entries",
+      "oca11",
+      {
+        usuario: TOCA,
+        fixedExpenseId: "oca",
+        nombre: "OCA",
+        periodo: "2026-11",
+        montoTotal: 7332,
+        paidByUid: TOCA,
+      },
+    ],
+  ]);
+
+  const noviembre = await balanceDelMes({
+    db: dbAs(TOCA),
+    uid: TOCA,
+    mes: "2026-11",
+    ahora: AHORA,
+  });
+
+  assert.equal(noviembre.egresos.fijosPersonales, 7332);
+  assert.equal(noviembre.egresos.total, 7332);
+});
