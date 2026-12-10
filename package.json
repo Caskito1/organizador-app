@@ -4,13 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
-   "build": "next build --webpack",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "test:gastos": "node --experimental-detect-module --test tests/unit/",
     "test:rules": "firebase emulators:exec --only firestore --project demo-finanzas \"node --test --test-concurrency=1 tests/rules/\"",
     "harness": "firebase emulators:exec --only firestore --project demo-finanzas \"node --experimental-detect-module --test --test-concurrency=1 tests/harness/\"",
-    "seed:emulator": "node --experimental-detect-module scripts/seed-emulator.mjs"
+    "seed:emulator": "node --experimental-detect-module scripts/seed-emulator.mjs",
+    "seed:tarjeta": "node --experimental-detect-module scripts/seed-tarjeta.mjs"
   },
   "dependencies": {
     "firebase": "^12.12.1",
@@ -24,6 +25,7 @@
     "@tailwindcss/postcss": "^4",
     "eslint": "^9",
     "eslint-config-next": "16.2.4",
+    "firebase-admin": "^13.10.0",
     "firebase-tools": "^14",
     "tailwindcss": "^4"
   }
