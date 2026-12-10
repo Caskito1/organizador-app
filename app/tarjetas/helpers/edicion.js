@@ -12,6 +12,21 @@ import { sumarCiclos } from "./ciclo.js";
 import { cuotaEnCiclo } from "./cuota.js";
 import { estadoCiclo } from "./estados.js";
 
+// 6.4 — Alta de compra: solo en el ciclo ACTUAL, sin pendiente y SIN VERIFICAR.
+// `por_pagar` ya no admite alta y `pagada` es solo lectura (sin alta, sin
+// edición, sin baja). El servicio aplica la misma regla (defensa en profundidad).
+export function puedeAgregarCompra({
+  cicloKey,
+  cicloActual,
+  pendiente,
+  estado,
+} = {}) {
+  if (!cicloActual || cicloKey !== cicloActual) return false;
+  if (pendiente) return false;
+
+  return estado === "sin_verificar";
+}
+
 export function esCompraEditable(
   compra,
   { cicloKey, cicloActual, estado, diaCierre, diaVencimiento } = {},

@@ -237,6 +237,7 @@ export default function TarjetasPage() {
 
             <ComprasCicloCard
               comprasCiclo={t.comprasCiclo}
+              aperturaCiclo={t.aperturaCiclo}
               resumen={t.resumen}
               esEditable={t.esCompraEditable}
               onMenu={abrirMenuCompra}

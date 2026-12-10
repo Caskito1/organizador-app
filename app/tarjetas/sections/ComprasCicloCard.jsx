@@ -53,15 +53,42 @@ function FilaResumen({ etiqueta, valor, detalle, total }) {
   );
 }
 
+// 6.4: la deuda de apertura se lista en el ciclo como SOLO LECTURA (sin ⋮).
+function FilaApertura({ plan, cuota }) {
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-[rgba(138,100,255,0.1)] py-[10px]">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-medium text-text">
+          {plan.descripcion || "Apertura"}
+        </p>
+        <span className="mt-[2px] inline-block rounded-[4px] border border-border bg-white/4 px-[4px] text-[9px] text-text-muted">
+          Apertura · solo lectura
+        </span>
+      </div>
+
+      <div className="flex flex-shrink-0 flex-col items-end gap-[1px]">
+        <span className="text-[10px] text-text-muted">
+          {cuota.cuotaActual}/{plan.cuotasTotal}
+        </span>
+        <span className="font-sora text-[13px] font-semibold text-text">
+          {formatearMonto(cuota.monto)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function ComprasCicloCard({
   comprasCiclo,
+  aperturaCiclo = [],
   resumen,
   esEditable,
   onMenu,
   vinculos = {},
   onRecrear,
 }) {
-  const sinDatos = comprasCiclo.length === 0;
+  const sinDatos =
+    comprasCiclo.length === 0 && aperturaCiclo.length === 0;
 
   return (
     <GlassCard>
@@ -74,6 +101,10 @@ export default function ComprasCicloCard({
       ) : (
         <>
           <div className="mt-2">
+            {aperturaCiclo.map(({ plan, cuota }) => (
+              <FilaApertura key={plan.id} plan={plan} cuota={cuota} />
+            ))}
+
             {comprasCiclo.map(({ compra, cuota }) => (
               <FilaCompra
                 key={compra.id}

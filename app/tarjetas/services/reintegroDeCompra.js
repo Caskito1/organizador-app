@@ -25,9 +25,11 @@ import {
 
 import { aDate } from "../../gastos/helpers/dateHelpers.js";
 import { etiquetaCiclo } from "../helpers/ciclo.js";
+import { estadoCiclo } from "../helpers/estados.js";
 import {
   cicloActualDe,
   cicloPendiente,
+  ciclosDeCompra,
   compraBloqueada,
 } from "../helpers/pendiente.js";
 import {
@@ -105,6 +107,26 @@ function bloquearCompra(tarjeta, ahora, compra) {
 
   if (compraBloqueada({ ...contexto, compra })) {
     throw errorPendiente(cicloPendiente(contexto));
+  }
+}
+
+// 6.4 — Ciclo pagado: solo lectura. Una compra que toca un ciclo pagado no se
+// crea, edita, elimina ni recrea (aunque venga de una pestaña vieja).
+function bloquearPagado(tarjeta, compra) {
+  const claves = ciclosDeCompra(
+    compra,
+    tarjeta.diaCierre,
+    tarjeta.diaVencimiento,
+  );
+  const pagado = claves.find(
+    (clave) => estadoCiclo(tarjeta.ciclos ?? {}, clave) === "pagada",
+  );
+
+  if (pagado) {
+    throw new TarjetasError(
+      "CICLO_PAGADO",
+      `El ciclo ${etiquetaCiclo(pagado) ?? pagado} ya está pagado: es solo lectura.`,
+    );
   }
 }
 
@@ -207,6 +229,7 @@ export async function crearCompraConReintegro({
     await runTransaction(db, async (tx) => {
       const { ref, actual, tarjeta } = await leerContexto(tx, db, uid, id);
       bloquearCompra(tarjeta, ahora, nuevaCompra);
+      bloquearPagado(tarjeta, nuevaCompra);
 
       const existente = (tarjeta.compras ?? []).find(
         (item) => item.id === idCompra,
@@ -289,6 +312,7 @@ export async function editarCompraVinculada({
 
   const fusion = { ...compraActual, ...(cambios ?? {}) };
   bloquearCompra(tarjeta, ahora, fusion);
+  bloquearPagado(tarjeta, fusion);
 
   const r = conCompraEditada(actual, id, compraId, cambios);
   const nuevaCompra = r.compra;
@@ -440,6 +464,7 @@ export async function editarCompraVinculada({
 
       const fusionTx = { ...compraTx, ...(cambios ?? {}) };
       bloquearCompra(tarjetaTx, ahora, fusionTx);
+      bloquearPagado(tarjetaTx, fusionTx);
 
       const rTx = conCompraEditada(actualTx, id, compraId, cambios);
       escribirTarjeta(tx, ref, rTx.tarjetas, id);
@@ -505,6 +530,7 @@ export async function eliminarCompraVinculada({
       if (!compra) throw compraNoEncontrada(compraId);
 
       bloquearCompra(tarjeta, ahora, compra);
+      bloquearPagado(tarjeta, compra);
 
       const rid = compra.gastoVinculadoId;
       if (rid) {
@@ -651,6 +677,7 @@ export async function recrearReintegro({
       }
 
       bloquearCompra(tarjeta, ahora, compra);
+      bloquearPagado(tarjeta, compra);
 
       const ridNuevo = nuevoId();
       const nombre =

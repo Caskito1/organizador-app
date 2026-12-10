@@ -50,10 +50,12 @@ import {
 } from "../helpers/persistencia.js";
 import { validarBanco } from "../helpers/banco.js";
 import { etiquetaCiclo } from "../helpers/ciclo.js";
+import { estadoCiclo } from "../helpers/estados.js";
 import {
   cicloActualDe,
   cicloBloqueado,
   cicloPendiente,
+  ciclosDeCompra,
   compraBloqueada,
 } from "../helpers/pendiente.js";
 
@@ -109,6 +111,40 @@ function guardiaSinPendiente(ctx) {
 
   const pendiente = cicloPendiente(contextoDe(ctx.tarjeta, ctx.ahora));
   if (pendiente) throw errorPendiente(pendiente);
+}
+
+// 6.4 — Ciclo pagado: SOLO LECTURA. Sin alta, edición, baja, pago ni cambio de
+// estado. Se aplica en el servicio (defensa en profundidad) y en la UI.
+function errorPagado(cicloKey) {
+  return new TarjetasError(
+    "CICLO_PAGADO",
+    `El ciclo ${etiquetaCiclo(cicloKey) ?? cicloKey} ya está pagado: es solo lectura.`,
+  );
+}
+
+function guardiaCicloPagado(ctx, cicloKey) {
+  if (!ctx.tarjeta || !cicloKey) return;
+
+  if (estadoCiclo(ctx.tarjeta.ciclos ?? {}, cicloKey) === "pagada") {
+    throw errorPagado(cicloKey);
+  }
+}
+
+// Una compra toca 1..N ciclos; si CUALQUIERA está pagado, no se edita ni se
+// elimina (alteraría un cierre ya pagado).
+function guardiaCompraPagada(ctx, compra) {
+  if (!ctx.tarjeta || !compra) return;
+
+  const claves = ciclosDeCompra(
+    compra,
+    ctx.tarjeta.diaCierre,
+    ctx.tarjeta.diaVencimiento,
+  );
+  const pagado = claves.find(
+    (clave) => estadoCiclo(ctx.tarjeta.ciclos ?? {}, clave) === "pagada",
+  );
+
+  if (pagado) throw errorPagado(pagado);
 }
 
 // Lectura one-shot. Sin suscripción (6.2 decide si refresca al volver a la pestaña).
@@ -244,7 +280,10 @@ export async function agregarCompra({ db, uid, tarjetaId, compra, ahora = new Da
     uid,
     tarjetaId: id,
     ahora,
-    guardia: (ctx) => guardiaDeCompra(ctx, completa),
+    guardia: (ctx) => {
+      guardiaDeCompra(ctx, completa);
+      guardiaCompraPagada(ctx, completa);
+    },
     aplicar: (actual) => {
       const r = conCompra(actual, id, completa);
       return { tarjetas: r.tarjetas, resultado: r.compra };
@@ -267,7 +306,9 @@ export async function editarCompra({ db, uid, tarjetaId, compraId, cambios, ahor
         (item) => item.id === compraId,
       );
       if (!actual) return;
-      guardiaDeCompra(ctx, { ...actual, ...(cambios ?? {}) });
+      const fusion = { ...actual, ...(cambios ?? {}) };
+      guardiaDeCompra(ctx, fusion);
+      guardiaCompraPagada(ctx, fusion);
     },
     aplicar: (actual) => {
       const r = conCompraEditada(actual, id, compraId, cambios);
@@ -292,6 +333,7 @@ export async function eliminarCompra({ db, uid, tarjetaId, compraId, ahora = new
       );
       if (!actual) return;
       guardiaDeCompra(ctx, actual);
+      guardiaCompraPagada(ctx, actual);
     },
     aplicar: (actual) => {
       const r = sinCompra(actual, id, compraId);
@@ -315,7 +357,10 @@ export async function guardarPago({ db, uid, tarjetaId, cicloKey, moneda, pago, 
     uid,
     tarjetaId: id,
     ahora,
-    guardia: (ctx) => guardiaDeCiclo(ctx, ciclo),
+    guardia: (ctx) => {
+      guardiaDeCiclo(ctx, ciclo);
+      guardiaCicloPagado(ctx, ciclo);
+    },
     aplicar: (actual) => {
       const r = conPago(actual, id, ciclo, mon, validado);
       return { tarjetas: r.tarjetas, resultado: r.pago };
@@ -335,7 +380,10 @@ export async function eliminarPago({ db, uid, tarjetaId, cicloKey, moneda, ahora
     uid,
     tarjetaId: id,
     ahora,
-    guardia: (ctx) => guardiaDeCiclo(ctx, ciclo),
+    guardia: (ctx) => {
+      guardiaDeCiclo(ctx, ciclo);
+      guardiaCicloPagado(ctx, ciclo);
+    },
     aplicar: (actual) => {
       const r = sinPago(actual, id, ciclo, mon);
       return { tarjetas: r.tarjetas, resultado: r.pago };
@@ -420,7 +468,10 @@ export async function guardarEstadoCiclo({ db, uid, tarjetaId, cicloKey, estado,
     uid,
     tarjetaId: id,
     ahora,
-    guardia: (ctx) => guardiaDeCiclo(ctx, ciclo),
+    guardia: (ctx) => {
+      guardiaDeCiclo(ctx, ciclo);
+      guardiaCicloPagado(ctx, ciclo);
+    },
     aplicar: (actual) => {
       const conMatcheo = bancoValidado
         ? conBanco(actual, id, ciclo, bancoValidado).tarjetas

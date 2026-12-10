@@ -11,7 +11,11 @@ import { useAuth } from "@/lib/AuthContext";
 import { db } from "@/lib/firebase";
 
 import { cicloDeFecha, etiquetaCiclo } from "../helpers/ciclo";
-import { esCompraEditable } from "../helpers/edicion";
+import {
+  esCompraEditable,
+  puedeAgregarCompra,
+} from "../helpers/edicion";
+import { cuotaAperturaEnCiclo } from "../helpers/apertura";
 import { estadoCiclo } from "../helpers/estados";
 import { pagoCubreCiclo } from "../helpers/pagos";
 import { cicloPendiente, ciclosConDatos } from "../helpers/pendiente";
@@ -213,6 +217,15 @@ export default function useTarjetas() {
     [tarjeta, cicloSel, diaCierre, diaVencimiento],
   );
 
+  // 6.4: la apertura se muestra en el ciclo como fila SOLO LECTURA.
+  const aperturaCiclo = useMemo(
+    () =>
+      (tarjeta?.apertura ?? [])
+        .map((plan) => ({ plan, cuota: cuotaAperturaEnCiclo(plan, cicloSel) }))
+        .filter((item) => item.cuota),
+    [tarjeta, cicloSel],
+  );
+
   // 6.2-bis: CTAs y bloqueo del ciclo seleccionado.
   const bloqueado = !!pendiente && !!cicloSel && cicloSel > pendiente;
   const esCicloPendiente = !!pendiente && cicloSel === pendiente;
@@ -226,7 +239,12 @@ export default function useTarjetas() {
       }).has(cicloSel),
     [tarjeta, cicloSel, diaCierre, diaVencimiento],
   );
-  const puedeCargarCompra = cicloSel === cicloActual && !pendiente;
+  const puedeCargarCompra = puedeAgregarCompra({
+    cicloKey: cicloSel,
+    cicloActual,
+    pendiente,
+    estado: estadoDelCiclo,
+  });
   const puedeCerrarFactura =
     estadoDelCiclo === "sin_verificar" &&
     tieneDatos &&
@@ -433,6 +451,7 @@ export default function useTarjetas() {
     estado: estadoDelCiclo,
     resumen,
     comprasCiclo,
+    aperturaCiclo,
     ciclos: tarjeta?.ciclos ?? {},
     pagosCiclo: tarjeta?.pagos?.[cicloSel] ?? {},
     bancoCiclo: tarjeta?.banco?.[cicloSel] ?? null,

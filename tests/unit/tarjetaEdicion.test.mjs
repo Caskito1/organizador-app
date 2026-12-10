@@ -10,6 +10,7 @@ import {
   esCompraEditable,
   esAperturaEditable,
   cuotasAperturaEnCiclosCerrados,
+  puedeAgregarCompra,
 } from "../../app/tarjetas/helpers/edicion.js";
 
 function d(anio, mes1, dia) {
@@ -143,4 +144,19 @@ test("cuotasAperturaEnCiclosCerrados: cuenta las cuotas del rango ya cerradas", 
     }),
     2,
   );
+});
+
+test("puedeAgregarCompra: solo ciclo actual, sin pendiente y SIN VERIFICAR", () => {
+  const base = {
+    cicloKey: "2026-12",
+    cicloActual: "2026-12",
+    pendiente: null,
+    estado: "sin_verificar",
+  };
+
+  assert.equal(puedeAgregarCompra(base), true);
+  assert.equal(puedeAgregarCompra({ ...base, estado: "por_pagar" }), false);
+  assert.equal(puedeAgregarCompra({ ...base, estado: "pagada" }), false);
+  assert.equal(puedeAgregarCompra({ ...base, pendiente: "2026-11" }), false);
+  assert.equal(puedeAgregarCompra({ ...base, cicloKey: "2026-11" }), false);
 });

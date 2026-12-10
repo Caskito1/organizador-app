@@ -1169,3 +1169,58 @@ test("HT-F1-1 — escribir users/A con la sesión de B → SESION_INVALIDA", asy
     "SESION_INVALIDA",
   );
 });
+
+// ═══ 6.4 — ciclo pagado: solo lectura ═══════════════════════════════════════
+
+test("HT26 — ciclo pagado bloquea alta, edición, baja, pago y cambio de estado", async () => {
+  const ahora = new Date(2026, 11, 10);
+  const db = dbAs(A);
+
+  await guardarTarjeta({ db, uid: A, tarjetaId: "oca", config: OCA, ahora });
+  await agregarCompra({
+    db,
+    uid: A,
+    tarjetaId: "oca",
+    compra: { fecha: fecha(2026, 12, 5), detalle: "Compra pagada", monto: 10000, moneda: "UYU" },
+    ahora,
+  });
+
+  const r = await leerTarjetas({ db, uid: A });
+  const compraId = r.tarjetas.oca.compras[0].id;
+
+  await guardarEstadoCiclo({ db, uid: A, tarjetaId: "oca", cicloKey: "2026-12", estado: "por_pagar", ahora });
+  await guardarPago({ db, uid: A, tarjetaId: "oca", cicloKey: "2026-12", moneda: "UYU", pago: { monto: 10000, fecha: fecha(2026, 12, 30) }, ahora });
+  await guardarEstadoCiclo({ db, uid: A, tarjetaId: "oca", cicloKey: "2026-12", estado: "pagada", ahora });
+
+  await rechaza(
+    agregarCompra({
+      db,
+      uid: A,
+      tarjetaId: "oca",
+      compra: { fecha: fecha(2026, 12, 6), detalle: "Otra", monto: 1000, moneda: "UYU" },
+      ahora,
+    }),
+    "CICLO_PAGADO",
+  );
+  await rechaza(
+    editarCompra({ db, uid: A, tarjetaId: "oca", compraId, cambios: { monto: 9000 }, ahora }),
+    "CICLO_PAGADO",
+  );
+  await rechaza(
+    eliminarCompra({ db, uid: A, tarjetaId: "oca", compraId, ahora }),
+    "CICLO_PAGADO",
+  );
+  await rechaza(
+    guardarPago({ db, uid: A, tarjetaId: "oca", cicloKey: "2026-12", moneda: "UYU", pago: { monto: 1000, fecha: fecha(2026, 12, 31) }, ahora }),
+    "CICLO_PAGADO",
+  );
+  await rechaza(
+    guardarEstadoCiclo({ db, uid: A, tarjetaId: "oca", cicloKey: "2026-12", estado: "sin_verificar", ahora }),
+    "CICLO_PAGADO",
+  );
+
+  const final = await leerTarjetas({ db, uid: A });
+  assert.equal(final.tarjetas.oca.compras.length, 1);
+  assert.equal(final.tarjetas.oca.compras[0].monto, 10000);
+  assert.equal(final.tarjetas.oca.ciclos["2026-12"].estado, "pagada");
+});
