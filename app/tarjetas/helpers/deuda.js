@@ -2,7 +2,7 @@
 // 6.0 — Modelo PURO de la tarjeta: desglose del ciclo y stock.
 //
 // Plan: PROPUESTA-ETAPA-6.md §10.8. Tres agregados (no confundirlos):
-//   · a pagar          = cuotas de ESTE ciclo (personal + reintegro + apertura)
+//   · a pagar          = cuotas de ESTE ciclo (personal + reintegro + compartida + apertura)
 //   · deuda por vencer = cuotas FUTURAS (después de este ciclo)
 //   · deuda total      = a pagar + deuda por vencer (todo el saldo vivo)
 //
@@ -60,6 +60,7 @@ export function desgloseCiclo({
 } = {}) {
   const itemsPersonales = [];
   const itemsReintegros = [];
+  const itemsCompartidas = [];
   const itemsDeuda = [];
   let cuotasDelCiclo = 0;
   let cuotasPorVencer = 0;
@@ -70,6 +71,9 @@ export function desgloseCiclo({
       const item = { moneda: monedaDe(compra), monto: cuota.monto };
       if (compra?.tipo === "reintegro") {
         itemsReintegros.push(item);
+      } else if (compra?.tipo === "compartido") {
+        // 6.5: la tarjeta cobra el TOTAL; la parte ajena es la obligación.
+        itemsCompartidas.push(item);
       } else {
         itemsPersonales.push(item);
       }
@@ -102,16 +106,19 @@ export function desgloseCiclo({
 
   const personales = porMoneda(itemsPersonales);
   const reintegros = porMoneda(itemsReintegros);
+  const compartidas = porMoneda(itemsCompartidas);
   const deudaPorVencer = porMoneda(itemsDeuda);
   const total = sumarObjetosPorMoneda([
     personales,
     reintegros,
+    compartidas,
     aperturaDelCiclo,
   ]);
 
   return {
     personales,
     reintegros,
+    compartidas,
     apertura: aperturaDelCiclo,
     total,
     deudaPorVencer,

@@ -11,7 +11,9 @@ import { MODAL_SHEET_CLASSES } from "@/app/components/ui/modalSheet";
 import { fechaLocal, hoyISO, isoDeFecha } from "@/app/gastos/helpers/dateHelpers";
 
 import { fechaEnCiclo } from "../helpers/ciclo";
+import { parteAjenaDeCompra } from "../helpers/compartido";
 import { nuevoId } from "../helpers/persistencia";
+import useMiembrosCompartida from "../hooks/useMiembrosCompartida";
 
 function soloDigitos(valor) {
   return valor.replace(/[^\d]/g, "");
@@ -43,9 +45,27 @@ export default function CompraModal({
   const [nombreTercero, setNombreTercero] = useState(
     inicial?.contraparteNombre ?? contraparteInicial ?? "",
   );
+  // 6.5 — compra compartida: % propio y miembro del grupo (UID).
+  const [porcentaje, setPorcentaje] = useState(() =>
+    inicial?.porcentajePropio != null ? String(inicial.porcentajePropio) : "50",
+  );
+  const [contraparteUid, setContraparteUid] = useState(
+    inicial?.contraparteUid ?? "",
+  );
+  const { miembros, loadingGroups, grupoDe } = useMiembrosCompartida();
   const [error, setError] = useState(null);
 
   const esEdicion = !!inicial;
+  const esCompartida = tipo === "compartido";
+  const miembroElegido =
+    miembros.find((miembro) => miembro.uid === contraparteUid) ?? null;
+
+  function elegirTipo(nuevo) {
+    setTipo(nuevo);
+    if (nuevo === "compartido" && !contraparteUid && miembros.length > 0) {
+      setContraparteUid(miembros[0].uid);
+    }
+  }
 
   // Ids estables del alta: un reintento tras un timeout reusa los MISMOS ids y
   // el servicio no duplica compra ni obligación (patrón `rid` fijo de 4.2).
@@ -53,7 +73,7 @@ export default function CompraModal({
 
   function cambiarMoneda(m) {
     setMoneda(m);
-    if (m === "USD" && tipo === "reintegro") setTipo("personal");
+    if (m === "USD" && tipo !== "personal") setTipo("personal");
   }
 
   async function guardar() {
@@ -76,6 +96,45 @@ export default function CompraModal({
       return setError("Indicá quién te debe para crear el reintegro.");
     }
 
+    // 6.5 — validación de la compra compartida (v1: UYU, 2 personas).
+    let porcentajeNum = null;
+    let nombreCompartida = null;
+
+    if (esCompartida) {
+      if (moneda !== "UYU") {
+        return setError("La compra compartida solo está disponible en pesos (v1).");
+      }
+
+      porcentajeNum = Number(porcentaje);
+      if (
+        !Number.isInteger(porcentajeNum) ||
+        porcentajeNum < 1 ||
+        porcentajeNum > 99
+      ) {
+        return setError("El porcentaje propio debe ser un entero entre 1 y 99.");
+      }
+
+      nombreCompartida = esEdicion
+        ? inicial?.contraparteNombre ?? null
+        : miembroElegido?.nombre ?? null;
+
+      if (!contraparteUid || !nombreCompartida) {
+        return setError("Elegí la persona con la que compartís la compra.");
+      }
+
+      const parteAjena = parteAjenaDeCompra({
+        monto: montoNum,
+        porcentajePropio: porcentajeNum,
+      });
+      if (parteAjena <= 0 || montoNum - parteAjena <= 0) {
+        return setError("El porcentaje no deja una parte para cada uno.");
+      }
+
+      if (!esEdicion && !grupoDe(contraparteUid)) {
+        return setError("No se encontró un grupo compartido con esa persona.");
+      }
+    }
+
     const fecha = fechaLocal(fechaISO);
     if (!fechaEnCiclo(fecha, cicloKey, diaCierre, diaVencimiento)) {
       return setError(
@@ -94,6 +153,16 @@ export default function CompraModal({
           tipo,
           ...(tipo === "reintegro"
             ? { contraparteNombre: nombreTercero.trim() }
+            : {}),
+          ...(esCompartida
+            ? {
+                porcentajePropio: porcentajeNum,
+                contraparteUid,
+                contraparteNombre: nombreCompartida,
+                // Transitorio: el servicio lo usa para el groupId de la
+                // obligación; validarCompra no lo persiste en la compra.
+                ...(esEdicion ? {} : { groupId: grupoDe(contraparteUid)?.id }),
+              }
             : {}),
         },
         ids,
@@ -213,10 +282,17 @@ export default function CompraModal({
               Tipo
             </span>
             <div className="flex gap-2">
-              {["personal", "reintegro"].map((t) => {
+              {["personal", "reintegro", "compartido"].map((t) => {
                 const activo = tipo === t;
-                const bloqueadoPorMoneda = t === "reintegro" && moneda === "USD";
+                const bloqueadoPorMoneda =
+                  t !== "personal" && moneda === "USD";
                 const fijo = !!inicial;
+                const etiqueta =
+                  t === "reintegro"
+                    ? "Reintegro"
+                    : t === "compartido"
+                      ? "Compartido"
+                      : "Personal";
 
                 if (fijo || bloqueadoPorMoneda) {
                   return (
@@ -227,7 +303,9 @@ export default function CompraModal({
                           ? "Solo en pesos (v1)"
                           : t === "reintegro"
                             ? "Crea una obligación por el total"
-                            : undefined
+                            : t === "compartido"
+                              ? "Reparte el costo con un miembro del grupo"
+                              : undefined
                       }
                       className={`flex-1 rounded-[12px] border py-[10px] text-center text-[13px] font-semibold ${
                         activo
@@ -235,7 +313,7 @@ export default function CompraModal({
                           : "border-border bg-white/3 text-text-muted/50"
                       }`}
                     >
-                      {t === "reintegro" ? "Reintegro" : "Personal"}
+                      {etiqueta}
                     </span>
                   );
                 }
@@ -244,21 +322,27 @@ export default function CompraModal({
                   <button
                     key={t}
                     type="button"
-                    onClick={() => setTipo(t)}
+                    onClick={() => elegirTipo(t)}
                     className={`flex-1 cursor-pointer rounded-[12px] border py-[10px] text-[13px] font-semibold transition-all ${
                       activo
                         ? "border-accent2 bg-accent/20 text-text"
                         : "border-border bg-white/4 text-text-muted"
                     }`}
                   >
-                    {t === "reintegro" ? "Reintegro" : "Personal"}
+                    {etiqueta}
                   </button>
                 );
               })}
             </div>
             {moneda === "USD" && (
               <p className="text-[10px] leading-[1.4] text-text-muted">
-                El reintegro solo está disponible en pesos (v1).
+                El reintegro y la compra compartida solo están disponibles en
+                pesos (v1).
+              </p>
+            )}
+            {esCompartida && !esEdicion && !loadingGroups && miembros.length === 0 && (
+              <p className="text-[10px] leading-[1.4] text-negative">
+                Necesitás un grupo con otra persona para compartir una compra.
               </p>
             )}
             {esEdicion && (
@@ -267,6 +351,60 @@ export default function CompraModal({
               </p>
             )}
           </div>
+
+          {esCompartida && (
+            <div className="rounded-[12px] border border-border bg-white/3 px-3 py-3">
+              <div className="grid grid-cols-[92px_1fr] items-end gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] uppercase tracking-[0.5px] text-text-muted">
+                    % propio
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={porcentaje}
+                    onChange={(e) =>
+                      setPorcentaje(e.target.value.replace(/\D/g, "").slice(0, 2))
+                    }
+                    placeholder="50"
+                    disabled={montoBloqueado}
+                    className={`w-full rounded-[12px] border border-border bg-white/5 px-4 py-3 font-sora text-[16px] font-bold text-text outline-none focus:border-accent2 ${
+                      montoBloqueado ? "cursor-not-allowed opacity-60" : ""
+                    }`}
+                  />
+                </label>
+
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] uppercase tracking-[0.5px] text-text-muted">
+                    Persona
+                  </span>
+                  {esEdicion ? (
+                    <p className="w-full rounded-[12px] border border-border bg-white/5 px-4 py-3 text-[14px] text-text">
+                      {inicial?.contraparteNombre || "Miembro del grupo"}
+                    </p>
+                  ) : (
+                    <select
+                      value={contraparteUid}
+                      onChange={(e) => setContraparteUid(e.target.value)}
+                      className="w-full rounded-[12px] border border-border bg-white/5 px-4 py-3 text-[14px] text-text outline-none focus:border-accent2"
+                    >
+                      <option value="">Elegí a la persona…</option>
+                      {miembros.map((miembro) => (
+                        <option key={miembro.uid} value={miembro.uid}>
+                          {miembro.nombre ?? miembro.uid.slice(0, 8)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              <p className="mt-2 text-[10px] leading-[1.4] text-text-muted">
+                La tarjeta muestra el total (100 %). La parte de la otra persona
+                se cobra desde /reintegros.
+              </p>
+            </div>
+          )}
 
           {tipo === "reintegro" && (
             <label className="flex flex-col gap-1">

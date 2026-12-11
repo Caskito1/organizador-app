@@ -90,13 +90,15 @@ function ChipTipoDinero({ r }) {
   );
 }
 
-// 6.3 — chip «Tarjeta»: obligación nacida de una compra con tarjeta.
+// 6.3/6.5 — chip «Tarjeta»: obligación nacida de una compra con tarjeta.
+// 6.5: «Tarjeta · Compartido» cuando `origenDetalle === "compartido"`.
 // Derivado del documento (sin campo ni suscripción nuevos).
 function ChipTarjeta({ r }) {
   if (r.movimientoInicialTipo !== "tarjeta") return null;
+  const esCompartida = r.origenDetalle === "compartido";
   return (
     <span className="mt-[4px] inline-block rounded-[8px] border border-accent2/40 bg-accent/12 px-2 py-[2px] text-[10px] font-medium text-accent-light">
-      Tarjeta
+      {esCompartida ? "Tarjeta · Compartido" : "Tarjeta"}
     </span>
   );
 }

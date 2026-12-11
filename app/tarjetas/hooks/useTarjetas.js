@@ -280,7 +280,7 @@ export default function useTarjetas() {
   async function crearCompra(compra, ids) {
     if (pendiente) throw errorBloqueo();
 
-    if (compra?.tipo === "reintegro") {
+    if (compra?.tipo === "reintegro" || compra?.tipo === "compartido") {
       await ejecutar(() =>
         crearCompraConReintegro({
           db,
@@ -289,6 +289,9 @@ export default function useTarjetas() {
           tarjetaId: TARJETA_ID,
           compra,
           contraparteNombre: compra.contraparteNombre,
+          // 6.5: transitorio (no se persiste en la compra); fija el grupo de
+          // la obligación compartida.
+          groupId: compra.groupId ?? null,
           compraId: ids?.compraId,
           rid: ids?.rid,
         }),

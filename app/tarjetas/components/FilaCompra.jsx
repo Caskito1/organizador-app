@@ -11,6 +11,18 @@ import { formatearFecha, formatearMonto, formatearUSD } from "@/app/balances/hel
 import { etiquetaCuota } from "../helpers/cuota";
 import BotonOpciones from "./BotonOpciones";
 
+// 6.2/6.5 — tag del tipo: Personal · Reintegro · «Reintegro N%» (compartida,
+// N = 100 − porcentajePropio; es la parte de la otra persona).
+function etiquetaTipo(compra) {
+  if (compra.tipo === "reintegro") return "Reintegro";
+  if (compra.tipo === "compartido") {
+    const pct = Number(compra.porcentajePropio);
+    if (!Number.isInteger(pct) || pct < 1 || pct > 99) return "Compartido";
+    return `Reintegro ${100 - pct}%`;
+  }
+  return "Personal";
+}
+
 export default function FilaCompra({ compra, cuota, editable, onMenu, vinculo, onRecrear }) {
   const precio =
     compra.moneda === "USD"
@@ -27,7 +39,7 @@ export default function FilaCompra({ compra, cuota, editable, onMenu, vinculo, o
           {formatearFecha(compra.fecha)}
         </p>
         <span className="mt-[2px] inline-block rounded-[4px] border border-border bg-white/4 px-[4px] text-[9px] text-text-muted">
-          {compra.tipo === "reintegro" ? "Reintegro" : "Personal"}
+          {etiquetaTipo(compra)}
         </span>
 
         {vinculo?.estado === "eliminada" && (

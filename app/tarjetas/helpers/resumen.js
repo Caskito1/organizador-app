@@ -9,7 +9,7 @@
 //   conteos (apertura en ambos) y agrega `deudaTotal = a pagar + por vencer`.
 //   6.4: con `banco` cargado, `cargos` (neto del banco) entra en `total` y en
 //   `deudaTotal`; `bruto` conserva compras + apertura + reintegros.
-// Invariante: `personales + reintegros + cargos = total` por moneda.
+// Invariante: `personales + reintegros + compartidas + cargos = total` (por moneda).
 
 import { aDate } from "../../gastos/helpers/dateHelpers.js";
 import { cuotaAperturaEnCiclo } from "./apertura.js";
@@ -76,9 +76,16 @@ export function resumenCiclo({
     UYU: desglose.reintegros.UYU,
     USD: desglose.reintegros.USD,
   };
+  // 6.5: las compras compartidas NO se pliegan en personales (la tarjeta
+  // cobra el 100 % y la obligación es aparte). Invariante resultante:
+  //   personales + reintegros + compartidas + cargos = total
+  const compartidas = {
+    UYU: desglose.compartidas.UYU,
+    USD: desglose.compartidas.USD,
+  };
   const bruto = {
-    UYU: personales.UYU + reintegros.UYU,
-    USD: personales.USD + reintegros.USD,
+    UYU: personales.UYU + reintegros.UYU + compartidas.UYU,
+    USD: personales.USD + reintegros.USD + compartidas.USD,
   };
 
   // 6.4: cargos/ajustes del banco (neto con signo) del ciclo, si hay matcheo.
@@ -100,6 +107,7 @@ export function resumenCiclo({
   return {
     personales,
     reintegros,
+    compartidas,
     bruto,
     cargos,
     total,

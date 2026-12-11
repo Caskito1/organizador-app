@@ -11,9 +11,11 @@
 // dominio; el servicio agrega registradoPor/devuelto/createdAt y convierte fecha.
 
 import { aDate } from "../../gastos/helpers/dateHelpers.js";
+import { montoObligacionDeCompra } from "./compartido.js";
 import { TarjetasError } from "./persistencia.js";
 
 export const CONCEPTO_POR_DEFECTO = "Compra con tarjeta";
+export const CONCEPTO_COMPARTIDO = "Compra compartida";
 export const MOTIVO_ELIMINACION = "Se eliminó la compra con tarjeta";
 
 function requerirTexto(valor, campo) {
@@ -32,6 +34,7 @@ export function obligacionDeCompra({
   uidNombre,
   compra,
   contraparteNombre,
+  groupId = null,
 } = {}) {
   if (!compra || typeof compra !== "object") {
     throw new TarjetasError("REINTEGRO_INVALIDO", "Compra inválida.");
@@ -39,10 +42,12 @@ export function obligacionDeCompra({
   if (!uid || typeof uid !== "string") {
     throw new TarjetasError("REINTEGRO_INVALIDO", "Falta el usuario.");
   }
-  if (compra.tipo !== "reintegro") {
+
+  const esCompartida = compra.tipo === "compartido";
+  if (!esCompartida && compra.tipo !== "reintegro") {
     throw new TarjetasError(
       "REINTEGRO_INVALIDO",
-      "Solo una compra de tipo reintegro genera obligación.",
+      "Solo una compra de tipo reintegro o compartido genera obligación.",
     );
   }
   if (compra.moneda !== "UYU") {
@@ -51,12 +56,16 @@ export function obligacionDeCompra({
       "El reintegro de una compra en dólares no está disponible en v1.",
     );
   }
-  if (!Number.isInteger(compra.monto) || compra.monto <= 0) {
+
+  // 6.5: reintegro = TOTAL (6.3); compartido = PARTE AJENA.
+  const monto = montoObligacionDeCompra(compra);
+  if (!Number.isInteger(monto) || monto <= 0) {
     throw new TarjetasError(
       "REINTEGRO_INVALIDO",
-      "El monto de la compra debe ser un entero mayor a 0.",
+      "El monto de la obligación debe ser un entero mayor a 0.",
     );
   }
+
   const cuotasTotal =
     compra.cuotasTotal === undefined ? 1 : Number(compra.cuotasTotal);
   if (!Number.isInteger(cuotasTotal) || cuotasTotal < 1) {
@@ -84,19 +93,52 @@ export function obligacionDeCompra({
   const detalle =
     typeof compra.detalle === "string" ? compra.detalle.trim() : "";
 
-  return {
+  // 6.5 — miembro del grupo: contraparte con UID distinto del registrador.
+  let contraparteUid = null;
+  let participantes = [uid];
+  let grupo = null;
+
+  if (esCompartida) {
+    contraparteUid =
+      typeof compra.contraparteUid === "string"
+        ? compra.contraparteUid.trim()
+        : "";
+    if (!contraparteUid || contraparteUid === uid) {
+      throw new TarjetasError(
+        "REINTEGRO_INVALIDO",
+        "La compra compartida requiere otro miembro del grupo.",
+      );
+    }
+    const grupoId = typeof groupId === "string" ? groupId.trim() : "";
+    if (!grupoId) {
+      throw new TarjetasError(
+        "REINTEGRO_INVALIDO",
+        "La compra compartida requiere el grupo de los dos.",
+      );
+    }
+
+    participantes = [uid, contraparteUid];
+    grupo = grupoId;
+  }
+
+  const payload = {
     sentido: "por_cobrar",
-    monto: compra.monto, // TOTAL, no la cuota
+    monto,
     movimientoInicial: "ninguno",
     movimientoInicialTipo: "tarjeta",
     gastoVinculadoId: compra.id, // compraId
-    contraparteUid: null, // externa (v1)
+    contraparteUid,
     contraparteNombre: contraparte,
-    participantes: [uid],
-    groupId: null,
-    concepto: detalle || CONCEPTO_POR_DEFECTO,
+    participantes,
+    groupId: grupo,
+    concepto:
+      detalle || (esCompartida ? CONCEPTO_COMPARTIDO : CONCEPTO_POR_DEFECTO),
     detalle: null,
     fecha,
     registradoPorNombre: nombre,
   };
+
+  if (esCompartida) payload.origenDetalle = "compartido";
+
+  return payload;
 }

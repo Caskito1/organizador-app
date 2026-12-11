@@ -16,6 +16,7 @@
 // para poder testearse con node --test sin emulador).
 
 import { aDate } from "../../gastos/helpers/dateHelpers.js";
+import { parteAjenaDeCompra } from "./compartido.js";
 import { ESTADOS_CICLO } from "./estados.js";
 import { esMoneda } from "./moneda.js";
 
@@ -93,14 +94,38 @@ export function normalizarTarjeta(tarjeta) {
     activa: typeof t.activa === "boolean" ? t.activa : true,
     retiradaDesde: typeof t.retiradaDesde === "string" ? t.retiradaDesde : null,
     compras: listaDeArreglo(t.compras).map((compra) => {
+      let item = compra;
+
       // 6.3-bis: el nombre del tercero vive en la compra (fuente única en
       // /tarjetas). Tolerante: si falta o está vacío, no se agrega.
-      if (typeof compra.contraparteNombre !== "string") return compra;
-      const nombre = compra.contraparteNombre.trim();
-      if (nombre) return { ...compra, contraparteNombre: nombre };
-      const copia = { ...compra };
-      delete copia.contraparteNombre;
-      return copia;
+      if (typeof item.contraparteNombre === "string") {
+        const nombre = item.contraparteNombre.trim();
+        if (nombre) {
+          item = { ...item, contraparteNombre: nombre };
+        } else {
+          const copia = { ...item };
+          delete copia.contraparteNombre;
+          item = copia;
+        }
+      }
+
+      // 6.5: campos de la compra COMPARTIDA (porcentajePropio + miembro). Se
+      // conservan y normalizan acá para que ningún update los descarte; el
+      // validador de escritura es validarCompra.
+      if (item.tipo === "compartido") {
+        const pct = Number(item.porcentajePropio);
+        const uidContra =
+          typeof item.contraparteUid === "string"
+            ? item.contraparteUid.trim()
+            : "";
+        item = {
+          ...item,
+          ...(Number.isInteger(pct) ? { porcentajePropio: pct } : {}),
+          ...(uidContra ? { contraparteUid: uidContra } : {}),
+        };
+      }
+
+      return item;
     }),
     pagos: objetoDe(t.pagos),
     ciclos: objetoDe(t.ciclos),
@@ -213,8 +238,11 @@ export function validarCompra(compra) {
   }
 
   const tipo = compra.tipo ?? "personal";
-  if (tipo !== "personal" && tipo !== "reintegro") {
-    throw new TarjetasError("COMPRA_INVALIDA", "tipo debe ser personal o reintegro.");
+  if (tipo !== "personal" && tipo !== "reintegro" && tipo !== "compartido") {
+    throw new TarjetasError(
+      "COMPRA_INVALIDA",
+      "tipo debe ser personal, reintegro o compartido.",
+    );
   }
 
   const gastoVinculadoId =
@@ -243,6 +271,68 @@ export function validarCompra(compra) {
       );
     }
     contraparteNombre = compra.contraparteNombre.trim();
+  }
+
+  // 6.5 — compra COMPARTIDA: exige el % propio (1..99), el miembro del grupo
+  // (UID + nombre) y que las dos partes queden > 0. La pertenencia al grupo y
+  // el groupId los resuelve la UI/servicio; acá se valida la forma.
+  if (tipo === "compartido") {
+    if (moneda !== "UYU") {
+      throw new TarjetasError(
+        "COMPRA_INVALIDA",
+        "La compra compartida solo está disponible en pesos (v1).",
+      );
+    }
+
+    const porcentajePropio = Number(compra.porcentajePropio);
+    if (
+      !Number.isInteger(porcentajePropio) ||
+      porcentajePropio < 1 ||
+      porcentajePropio > 99
+    ) {
+      throw new TarjetasError(
+        "COMPRA_INVALIDA",
+        "porcentajePropio debe ser un entero entre 1 y 99.",
+      );
+    }
+
+    const contraparteUid =
+      typeof compra.contraparteUid === "string"
+        ? compra.contraparteUid.trim()
+        : "";
+    if (!contraparteUid) {
+      throw new TarjetasError(
+        "COMPRA_INVALIDA",
+        "La compra compartida requiere la persona (miembro del grupo).",
+      );
+    }
+    if (!contraparteNombre) {
+      throw new TarjetasError(
+        "COMPRA_INVALIDA",
+        "La compra compartida requiere el nombre de la persona.",
+      );
+    }
+
+    const parteAjena = parteAjenaDeCompra({ monto, porcentajePropio });
+    if (parteAjena <= 0 || monto - parteAjena <= 0) {
+      throw new TarjetasError(
+        "COMPRA_INVALIDA",
+        "El porcentaje no deja una parte para cada uno.",
+      );
+    }
+
+    return {
+      fecha: compra.fecha,
+      detalle: typeof compra.detalle === "string" ? compra.detalle.trim() : "",
+      monto,
+      moneda,
+      cuotasTotal,
+      tipo,
+      gastoVinculadoId,
+      contraparteNombre,
+      porcentajePropio,
+      contraparteUid,
+    };
   }
 
   return {

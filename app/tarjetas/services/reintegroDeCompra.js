@@ -25,6 +25,7 @@ import {
 
 import { aDate } from "../../gastos/helpers/dateHelpers.js";
 import { etiquetaCiclo } from "../helpers/ciclo.js";
+import { montoObligacionDeCompra } from "../helpers/compartido.js";
 import { estadoCiclo } from "../helpers/estados.js";
 import {
   cicloActualDe,
@@ -33,6 +34,7 @@ import {
   compraBloqueada,
 } from "../helpers/pendiente.js";
 import {
+  CONCEPTO_COMPARTIDO,
   CONCEPTO_POR_DEFECTO,
   MOTIVO_ELIMINACION,
   obligacionDeCompra,
@@ -56,15 +58,17 @@ const CAMPOS_NO_EDITABLES = [
   "gastoVinculadoId",
   "tipo",
   "moneda",
+  "contraparteUid",
 ];
 
 function refUsuario(db, uid) {
   return doc(db, COLECCION, uid);
 }
 
-function conceptoDe(detalle) {
+function conceptoDe(detalle, tipo = "reintegro") {
   const limpio = typeof detalle === "string" ? detalle.trim() : "";
-  return limpio || CONCEPTO_POR_DEFECTO;
+  if (limpio) return limpio;
+  return tipo === "compartido" ? CONCEPTO_COMPARTIDO : CONCEPTO_POR_DEFECTO;
 }
 
 function perfilFaltante() {
@@ -187,6 +191,7 @@ export async function crearCompraConReintegro({
   tarjetaId,
   compra,
   contraparteNombre,
+  groupId = null,
   compraId,
   rid,
   ahora = new Date(),
@@ -196,11 +201,25 @@ export async function crearCompraConReintegro({
     ...compra,
     contraparteNombre: contraparteNombre ?? compra?.contraparteNombre,
   });
-  if (validada.tipo !== "reintegro") {
+  if (validada.tipo !== "reintegro" && validada.tipo !== "compartido") {
     throw new TarjetasError(
       "REINTEGRO_INVALIDO",
-      "El servicio solo crea obligaciones para compras de tipo reintegro.",
+      "El servicio solo crea obligaciones para compras de tipo reintegro o compartido.",
     );
+  }
+  if (validada.tipo === "compartido") {
+    if (validada.contraparteUid === uid) {
+      throw new TarjetasError(
+        "COMPRA_INVALIDA",
+        "No podés compartir una compra con vos mismo.",
+      );
+    }
+    if (typeof groupId !== "string" || !groupId.trim()) {
+      throw new TarjetasError(
+        "COMPRA_INVALIDA",
+        "La compra compartida necesita el grupo de los dos.",
+      );
+    }
   }
   const fecha = aDate(validada.fecha);
   if (!fecha) {
@@ -220,6 +239,7 @@ export async function crearCompraConReintegro({
     uidNombre,
     compra: completa,
     contraparteNombre: contraparteNombre ?? completa.contraparteNombre,
+    groupId,
   });
   const nuevaCompra = { ...completa, createdAt: new Date() };
 
@@ -343,9 +363,13 @@ export async function editarCompraVinculada({
     obl = oblSnap.data();
   }
 
-  const montoNuevo = nuevaCompra.monto;
-  const cambiaMonto = !!obl && montoNuevo !== Number(compraActual.monto);
-  const conceptoNuevo = conceptoDe(nuevaCompra.detalle);
+  // 6.5: el monto de la obligación sale del tipo (reintegro = total;
+  // compartido = parte ajena). Cambiar `monto` o `porcentajePropio` mueve la
+  // obligación; cambiar cuotas/fecha no.
+  const montoNuevo = montoObligacionDeCompra(nuevaCompra);
+  const montoAnterior = montoObligacionDeCompra(compraActual);
+  const cambiaMonto = !!obl && montoNuevo !== montoAnterior;
+  const conceptoNuevo = conceptoDe(nuevaCompra.detalle, nuevaCompra.tipo);
   const cambiaConcepto = !!obl && conceptoNuevo !== obl.concepto;
   const nombreNuevo = nuevaCompra.contraparteNombre;
   const cambiaNombre =
@@ -648,7 +672,10 @@ export async function recrearReintegro({
         (item) => item.id === compraId,
       );
       if (!compra) throw compraNoEncontrada(compraId);
-      if (compra.tipo !== "reintegro" || !compra.gastoVinculadoId) {
+      if (
+        (compra.tipo !== "reintegro" && compra.tipo !== "compartido") ||
+        !compra.gastoVinculadoId
+      ) {
         throw new TarjetasError(
           "REINTEGRO_INVALIDO",
           "La compra no tiene un reintegro vinculado para recrear.",
@@ -694,6 +721,7 @@ export async function recrearReintegro({
         uidNombre,
         compra: completa,
         contraparteNombre: nombre,
+        groupId: viejo.groupId ?? null,
       });
       const fecha = aDate(payload.fecha);
       if (!fecha) {
