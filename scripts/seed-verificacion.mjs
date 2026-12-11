@@ -31,6 +31,8 @@ import {
   validarConfig,
 } from "../app/tarjetas/helpers/persistencia.js";
 import { cicloDeFecha } from "../app/tarjetas/helpers/ciclo.js";
+import { cuotaAperturaEnCiclo } from "../app/tarjetas/helpers/apertura.js";
+import { cicloBloqueado, cicloPendiente } from "../app/tarjetas/helpers/pendiente.js";
 import { matcheoCiclo } from "../app/tarjetas/helpers/banco.js";
 import { resumenCiclo } from "../app/tarjetas/helpers/resumen.js";
 import {
@@ -71,7 +73,7 @@ function parseArgs(argv) {
     else if (arg === "--reset") opciones.reset = true;
     else if (arg === "--escenario") opciones.escenario = argv[(i += 1)] ?? null;
     else if (arg === "--help" || arg === "-h") {
-      console.log("Escenarios: base, v1, v2, v3, v4, v5, v8, real, v12, compartida");
+      console.log("Escenarios: base, apertura-fiel, v1, v2, v3, v4, v5, v8, real, v12, compartida");
       process.exit(0);
     } else {
       abort(`argumento desconocido: ${arg}`);
@@ -183,6 +185,8 @@ function entrega({ id, reintegroId, monto, fecha, quien, nombre }) {
   };
 }
 
+// Forma del CORTE (v5 / real): desdeCiclo = primer ciclo con cuota desde el
+// corte y cuotasTotal = cuotas restantes incluyendo diciembre.
 function aperturaPenarol() {
   return {
     id: "apertura-penarol",
@@ -195,6 +199,30 @@ function aperturaPenarol() {
     }),
   };
 }
+
+// Forma FIEL (apertura-fiel / e2e): la apertura como está en el banco —12
+// cuotas desde 2026-01— con 2026-01..2026-11 ya pagados. 2026-12 debe derivar
+// cuota 12/12 sin pendientes falsos ni CICLO_BLOQUEADO.
+function aperturaPenarolFiel() {
+  return {
+    id: "apertura-penarol",
+    ...validarApertura({
+      descripcion: "Peñarol 12/12",
+      moneda: "UYU",
+      montoCuota: 1070,
+      cuotasTotal: 12,
+      desdeCiclo: "2026-01",
+    }),
+  };
+}
+
+// 2026-01..2026-11 pagados (11 ciclos): el historial de la apertura fiel.
+const CICLOS_APERTURA_PAGADOS = Object.fromEntries(
+  Array.from({ length: 11 }, (_, i) => {
+    const mes = String(i + 1).padStart(2, "0");
+    return [`2026-${mes}`, { estado: "pagada" }];
+  }),
+);
 
 const BANCO_DICIEMBRE = {
   "2026-12": {
@@ -437,8 +465,25 @@ function escenarioCompartida() {
   };
 }
 
+function escenarioAperturaFiel() {
+  return {
+    nombre: "apertura-fiel",
+    descripcion:
+      "apertura real 12/12 desde 2026-01 (01..11 pagadas) + ciclo 2026-12 abierto",
+    compras: [],
+    apertura: [aperturaPenarolFiel()],
+    pagos: {},
+    ciclos: CICLOS_APERTURA_PAGADOS,
+    banco: {},
+    reintegros: [],
+    ingresos: [],
+    ciclo: "2026-12",
+  };
+}
+
 const ESCENARIOS = {
   base: escenarioBase,
+  "apertura-fiel": escenarioAperturaFiel,
   v1: escenarioV1,
   v2: escenarioV2,
   v3: escenarioV3,
@@ -522,6 +567,36 @@ function imprimirEscenario(escenario) {
       `por vencer ${monto(r.deudaPorVencer.UYU)} · deuda total ${monto(r.deudaTotal.UYU)} · ` +
       `stock reintegros ${monto(stock)}`,
   );
+
+  // 6.4 — chequeo de forma de la apertura y del bloqueo por pendientes. Mismo
+  // criterio que el hook de /tarjetas (cicloActual = ciclo del día del fixture).
+  const cicloActual = cicloDeFecha(NOW, CONFIG.diaCierre, CONFIG.diaVencimiento);
+  const contexto = {
+    compras: escenario.compras,
+    apertura: escenario.apertura,
+    ciclos: escenario.ciclos ?? {},
+    cicloActual,
+    diaCierre: CONFIG.diaCierre,
+    diaVencimiento: CONFIG.diaVencimiento,
+  };
+  const pendiente = cicloPendiente(contexto);
+  const bloqueado = cicloBloqueado({ ...contexto, cicloKey: escenario.ciclo });
+  const pagados = Object.values(escenario.ciclos ?? {}).filter(
+    (ciclo) => ciclo?.estado === "pagada",
+  ).length;
+  log(
+    `  forma: ciclo actual ${cicloActual} · ${pagados} ciclo(s) pagado(s) · ` +
+      `pendiente ${pendiente ?? "—"} · ciclo ${escenario.ciclo} ` +
+      `${bloqueado ? "BLOQUEADO" : "habilitado"}`,
+  );
+  for (const plan of escenario.apertura) {
+    const cuota = cuotaAperturaEnCiclo(plan, escenario.ciclo);
+    if (!cuota) continue;
+    log(
+      `  apertura en ${escenario.ciclo}: ${plan.descripcion} cuota ` +
+        `${cuota.cuotaActual}/${plan.cuotasTotal} · ${monto(cuota.monto)} ${plan.moneda ?? "UYU"}`,
+    );
+  }
 
   // Verificación de caja con el mismo núcleo de 5.1/6.4.
   const pagos = pagosTarjetaPorMes({
